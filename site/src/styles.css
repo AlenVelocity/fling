@@ -668,6 +668,7 @@ h2 {
 
 .get li {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   padding-block: 24px;
   border-bottom: 1px solid var(--line);
@@ -685,7 +686,45 @@ h2 {
 }
 
 .get .note {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+}
+
+.get .note p {
   max-width: 46ch;
+}
+
+/* A command to paste into Terminal: set on the card, in a fixed-width face. */
+.command {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 16px;
+  background: var(--card);
+  border-radius: 14px;
+}
+
+.command code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  padding-block: 12px;
+  font: 500 14px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color: var(--ink);
+  white-space: nowrap;
+  user-select: all;
+  -webkit-user-select: all;
+  scrollbar-width: none;
+}
+
+.command .quiet {
+  flex: none;
+  min-width: 76px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
 }
 
 .get .outline {
