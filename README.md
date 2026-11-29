@@ -1,3 +1,5 @@
+<img src="pc/app-icon.svg" width="88" alt="Fling's icon: a dark card leaning on a yellow square">
+
 # Fling
 
 Share something on your Android phone, point the phone at a computer's screen
@@ -47,6 +49,23 @@ follow "Pair the phone with the PC" below.
 Fling is released under the [MIT licence](LICENSE). The font, Gabarito, is
 under the SIL Open Font Licence
 ([android/GABARITO-LICENSE.txt](android/GABARITO-LICENSE.txt)).
+
+## The landing page
+
+[site/](site) is one React page: what Fling does, a card you can throw from a
+drawn phone onto a drawn monitor, and the download links. It wears the app's
+own design, from [DESIGN.md](DESIGN.md).
+
+```sh
+cd site
+npm install
+npm run dev
+```
+
+`npm run build` leaves static files in `site/dist`. The `vercel.json` at the
+top of the repository tells Vercel to build exactly that, so importing the
+repository there is all it takes to publish it. The version and the download
+links come from [site/src/release.ts](site/src/release.ts).
 
 ## What you need to build it
 

@@ -1,0 +1,728 @@
+/* The landing page wears the app's own design (DESIGN.md at the repository
+   root): sticky-note yellow for the whole field, warm black ink, white only
+   for the card, one typeface. The tokens are the ones in pc/src/tokens.css. */
+
+:root {
+  color-scheme: light dark;
+
+  --field: #ffd644;
+  --card: #fffdf7;
+  --ink: #17140d;
+  --ink-soft: #5c5120;
+  --card-soft: #6b665a;
+  --sun: #ffd644;
+  --line: rgb(23 20 13 / 0.18);
+  --shadow: 23 20 13;
+  /* The monitor in the drawing: a dark screen, so the card and the yellow
+     aim marker show on it the way they do on a real desktop. */
+  --screen: #17140d;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --font: "Gabarito Variable", "Gabarito", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+
+  --page: 1120px;
+  --gutter: clamp(20px, 5vw, 40px);
+}
+
+/* Dark is the light design with the field switched off: yellow shrinks to
+   the few things under --sun. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --field: #14120c;
+    --card: #24211a;
+    --ink: #f5eed8;
+    --ink-soft: #a69e88;
+    --card-soft: #a69e88;
+    --line: rgb(245 238 216 / 0.16);
+    --shadow: 0 0 0;
+    --screen: #0c0b07;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-padding-top: 24px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--field);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 17px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+::selection {
+  background: var(--ink);
+  color: var(--field);
+}
+
+h1,
+h2,
+h3,
+p,
+ul {
+  margin: 0;
+}
+
+ul {
+  padding: 0;
+  list-style: none;
+}
+
+a {
+  color: inherit;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+.top,
+main > section,
+footer {
+  max-width: calc(var(--page) + 2 * var(--gutter));
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+
+/* ---- the bar at the top ---------------------------------------------------- */
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 72px;
+}
+
+.wordmark {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+}
+
+.top nav {
+  display: flex;
+  gap: 8px;
+}
+
+.top nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 12px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink-soft);
+  text-decoration: none;
+  border-radius: 10px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .top nav a:hover {
+    color: var(--ink);
+  }
+}
+
+/* ---- buttons ----------------------------------------------------------------- */
+
+.primary,
+.outline,
+.quiet {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  text-decoration: none;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: transform 140ms var(--ease-out), opacity 140ms var(--ease-out);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.primary:active,
+.outline:active,
+.quiet:active {
+  transform: scale(0.97);
+}
+
+.primary:focus-visible,
+.outline:focus-visible,
+.quiet:focus-visible {
+  border-radius: 999px;
+}
+
+/* The one filled button: ink, with the field's colour for its words. */
+.primary {
+  min-height: 56px;
+  padding: 0 30px;
+  background: var(--ink);
+  color: var(--field);
+  font-size: 17px;
+}
+
+.outline {
+  padding: 0 22px;
+  background: transparent;
+  color: var(--ink);
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+
+.quiet {
+  padding: 0 14px;
+  background: transparent;
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* ---- the first screen ---------------------------------------------------------- */
+
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 48px;
+  padding-block: 24px 72px;
+}
+
+@media (min-width: 900px) {
+  .hero {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 500px);
+    align-items: center;
+    gap: 64px;
+    padding-block: 48px 112px;
+  }
+}
+
+h1 {
+  max-width: 9ch;
+  font-size: clamp(52px, 9.4vw, 104px);
+  font-weight: 800;
+  line-height: 0.98;
+  letter-spacing: -0.035em;
+}
+
+.pitch > p:not(.fine) {
+  max-width: 34ch;
+  margin-top: 28px;
+  font-size: clamp(18px, 2vw, 21px);
+  color: var(--ink-soft);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  margin-top: 36px;
+}
+
+.actions .text {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+}
+
+.fine {
+  margin-top: 24px;
+  font-size: 15px;
+  color: var(--ink-soft);
+}
+
+/* ---- the phone, the monitor and the card ------------------------------------------ */
+
+.demo {
+  width: 100%;
+  max-width: 500px;
+  margin-inline: auto;
+}
+
+.stage {
+  position: relative;
+  aspect-ratio: 500 / 590;
+  /* A dragged card follows the finger, not the page. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.monitor {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 89%;
+}
+
+.screen {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  background: var(--screen);
+  border: 3px solid var(--ink);
+  border-radius: 18px;
+}
+
+.stand {
+  width: 24%;
+  height: 8px;
+  margin: 12px auto 0;
+  background: var(--ink);
+  border-radius: 4px;
+}
+
+.phone {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  z-index: 2;
+  width: 38%;
+  aspect-ratio: 9 / 16.6;
+  background: var(--field);
+  border: 3px solid var(--ink);
+  border-radius: 26px;
+}
+
+.phone::before {
+  content: "";
+  position: absolute;
+  top: 5%;
+  left: 50%;
+  width: 24%;
+  height: 4px;
+  margin-left: -12%;
+  background: var(--ink);
+  border-radius: 2px;
+  opacity: 0.85;
+}
+
+/* Where the card sits in the phone. It is a container so that everything on
+   a card is sized from the card's own width, in the hand and on the monitor. */
+.slot,
+.spot {
+  container-type: inline-size;
+}
+
+.slot {
+  position: absolute;
+  top: 19%;
+  left: 12%;
+  right: 12%;
+  aspect-ratio: 3 / 3.9;
+}
+
+.spot {
+  position: absolute;
+  transform: translate(-50%, -50%);
+}
+
+.card {
+  position: absolute;
+  inset: 0;
+  background: var(--card);
+  border-radius: 13cqw;
+  /* The only shadow on the page: the card is the only thing that floats. */
+  box-shadow: 0 5cqw 12cqw rgb(var(--shadow) / 0.2);
+  will-change: transform;
+}
+
+.spot .card {
+  position: relative;
+  inset: auto;
+  aspect-ratio: 3 / 3.9;
+}
+
+.held {
+  cursor: grab;
+  touch-action: none;
+}
+
+.held:active {
+  cursor: grabbing;
+}
+
+.flying {
+  pointer-events: none;
+}
+
+.face {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 10cqw;
+  color: var(--ink);
+}
+
+.face .kind {
+  display: grid;
+  place-items: center;
+  width: 27cqw;
+  height: 27cqw;
+  background: var(--sun);
+  border-radius: 8cqw;
+  color: #17140d;
+}
+
+.face .kind b {
+  font-size: 12cqw;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.face .kind svg {
+  width: 56%;
+  height: 56%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.face strong {
+  display: -webkit-box;
+  margin-top: 9cqw;
+  overflow: hidden;
+  font-size: 10cqw;
+  font-weight: 700;
+  line-height: 1.14;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+
+.face small {
+  margin-top: auto;
+  font-size: 7.4cqw;
+  color: var(--card-soft);
+}
+
+.empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 8cqw;
+  border: 2px dashed color-mix(in srgb, var(--ink) 34%, transparent);
+  border-radius: 13cqw;
+  font-size: 8cqw;
+  font-weight: 500;
+  line-height: 1.2;
+  text-align: center;
+  color: var(--ink-soft);
+}
+
+/* The aim marker: the yellow dot in its two rings. */
+.aim {
+  position: absolute;
+  top: 44%;
+  /* Above the cards already there: it is where the next one goes. */
+  z-index: 3;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  background: var(--sun);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px #17140d, 0 0 0 4px var(--sun);
+}
+
+/* One ring spreads from where a card lands and is gone. */
+.ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 110%;
+  aspect-ratio: 1;
+  margin: -55% 0 0 -55%;
+  border: 2px solid var(--sun);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+/* The line and the buttons each keep their own row and height, so nothing
+   under the drawing shifts while a card is in the air. */
+.controls {
+  display: grid;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.line {
+  min-height: 1.45em;
+  font-size: 15px;
+  color: var(--ink-soft);
+}
+
+.buttons {
+  display: flex;
+  gap: 4px;
+  min-height: 48px;
+}
+
+/* ---- what it does ------------------------------------------------------------------- */
+
+h2 {
+  max-width: 18ch;
+  font-size: clamp(30px, 4.4vw, 44px);
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+}
+
+.moves,
+.plain,
+.get {
+  padding-block: 72px;
+}
+
+.moves ul {
+  margin-top: 40px;
+  border-top: 2px solid var(--ink);
+}
+
+.move {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 12px;
+  padding-block: 24px;
+  border-bottom: 1px solid var(--line);
+}
+
+.move h3 {
+  font-size: clamp(30px, 4.4vw, 44px);
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.025em;
+}
+
+.move p {
+  grid-column: 1 / -1;
+  max-width: 58ch;
+  color: var(--ink-soft);
+}
+
+@media (min-width: 780px) {
+  .move {
+    grid-template-columns: 56px 240px minmax(0, 1fr);
+    gap: 24px;
+    padding-block: 28px;
+  }
+
+  .move p {
+    grid-column: auto;
+  }
+}
+
+/* The little phone beside each verb. Pointing at a row plays its gesture
+   once; nothing on the page moves by itself. */
+.glyph {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+}
+
+.glyph i {
+  position: relative;
+  display: block;
+  width: 17px;
+  height: 30px;
+  border: 2.5px solid var(--ink);
+  border-radius: 5px;
+}
+
+.move-grab .glyph::after,
+.move-tap .glyph i::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+  opacity: 0;
+}
+
+.move-grab .glyph::after {
+  inset: 0;
+  border: 2.5px solid var(--ink);
+  transform: scale(0.6);
+  transition: opacity 160ms var(--ease-out), transform 200ms var(--ease-out);
+}
+
+.move-tap .glyph i::after {
+  left: 50%;
+  bottom: 3px;
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  background: var(--ink);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .move-flick:is(:hover, :focus-within) .glyph i {
+    animation: flick 460ms var(--ease-out);
+  }
+  .move-yank:is(:hover, :focus-within) .glyph i {
+    animation: yank 520ms var(--ease-out);
+  }
+  .move-carry:is(:hover, :focus-within) .glyph i {
+    animation: carry 760ms var(--ease-out);
+  }
+  .move-tap:is(:hover, :focus-within) .glyph i::after {
+    animation: tap 520ms var(--ease-out);
+  }
+}
+
+.move-grab:is(:hover, :focus-within) .glyph::after {
+  opacity: 1;
+  transform: scale(1);
+}
+
+@keyframes flick {
+  30% {
+    transform: translateY(-9px) rotate(-12deg);
+  }
+}
+
+@keyframes yank {
+  35% {
+    transform: translateY(8px) rotate(10deg);
+  }
+}
+
+@keyframes carry {
+  30% {
+    transform: rotate(-26deg);
+  }
+  68% {
+    transform: rotate(26deg);
+  }
+}
+
+@keyframes tap {
+  40% {
+    opacity: 1;
+    transform: scale(1.5);
+  }
+}
+
+/* ---- how it is built ------------------------------------------------------------------- */
+
+.plain {
+  display: grid;
+  gap: 32px;
+}
+
+.facts {
+  display: grid;
+  gap: 20px;
+  max-width: 58ch;
+  color: var(--ink-soft);
+}
+
+@media (min-width: 900px) {
+  .plain {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    gap: 64px;
+  }
+}
+
+/* ---- downloads ------------------------------------------------------------------------- */
+
+.get .lead {
+  margin-top: 16px;
+  color: var(--ink-soft);
+}
+
+.get ul {
+  margin-top: 40px;
+  border-top: 2px solid var(--ink);
+}
+
+.get li {
+  display: grid;
+  gap: 12px;
+  padding-block: 24px;
+  border-bottom: 1px solid var(--line);
+}
+
+.get h3 {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.get li p {
+  font-size: 15px;
+  color: var(--ink-soft);
+}
+
+.get .note {
+  max-width: 46ch;
+}
+
+.get .outline {
+  justify-self: start;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 780px) {
+  .get li {
+    grid-template-columns: 200px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 24px;
+  }
+
+  .get .outline {
+    justify-self: end;
+  }
+}
+
+.get .fine {
+  max-width: 72ch;
+}
+
+/* ---- the foot ---------------------------------------------------------------------------- */
+
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 24px;
+  padding-block: 40px 56px;
+  font-size: 15px;
+  color: var(--ink-soft);
+}
+
+footer .wordmark {
+  color: var(--ink);
+}
