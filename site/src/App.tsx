@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { DOWNLOADS, REPO, VERSION } from "./release";
 import { Stage } from "./Stage";
 
@@ -108,7 +109,10 @@ export function App() {
                   <h3>{d.system}</h3>
                   <p>{d.needs}</p>
                 </div>
-                <p className="note">{d.note}</p>
+                <div className="note">
+                  <p>{d.note}</p>
+                  {d.command && <Command text={d.command} />}
+                </div>
                 <a className="outline" href={d.href} aria-label={`Download Fling for ${d.system}, ${d.name}`}>
                   {d.name}
                 </a>
@@ -129,5 +133,27 @@ export function App() {
         </span>
       </footer>
     </>
+  );
+}
+
+/** A command to paste into a terminal, with a button that copies it. */
+function Command({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } catch {
+      // No clipboard access: the command is still there to select by hand.
+    }
+  };
+  return (
+    <div className="command">
+      <code>{text}</code>
+      <button type="button" className="quiet" onClick={copy} aria-label="Copy the install command">
+        {copied ? "Copied" : "Copy"}
+      </button>
+    </div>
   );
 }

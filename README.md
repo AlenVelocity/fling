@@ -29,7 +29,7 @@ Download the three pieces from the
 | File | For | How |
 | --- | --- | --- |
 | `Fling_x.y.z_x64-setup.exe` | Windows 10 or 11 | Run it. It is not code-signed, so SmartScreen warns: choose **More info**, then **Run anyway**. Allow it through Windows Firewall when asked |
-| `Fling_x.y.z_universal.dmg` | macOS 11 or later, Apple silicon and Intel | Open it and drag Fling to Applications. It is not notarised, so macOS refuses the first time: open System Settings > Privacy & Security, scroll down and choose **Open Anyway**. "On a Mac" below lists the permissions it asks for |
+| `Fling_x.y.z_universal.dmg` | macOS 11 or later, Apple silicon and Intel | Quickest: run `curl -fsSL https://fling.alen.is/install.sh \| sh` in Terminal, which installs the latest release without the macOS warning. Or open the disk image and drag Fling to Applications. It is not notarised, so macOS refuses the first time: open System Settings > Privacy & Security, scroll down and choose **Open Anyway**. "On a Mac" below lists the permissions it asks for |
 | `Fling_x.y.z.apk` | Android 13 or later | Open it on the phone and allow your browser or file manager to install apps when Android asks |
 
 Put the phone and the computers on the same Wi-Fi, open Fling on each, and
@@ -141,9 +141,19 @@ silicon and Intel alike, which is what a release carries, add the other
 target once with `rustup target add x86_64-apple-darwin aarch64-apple-darwin`
 and build with `npm run tauri build -- --target universal-apple-darwin`.
 
-A copy downloaded from a release is held back by Gatekeeper, because it is
-not notarised: open it once from System Settings > Privacy & Security > Open
-Anyway.
+To install a release instead, run this in Terminal. It downloads the latest
+disk image, copies Fling.app into /Applications (or ~/Applications if that is
+not writable) and opens it:
+
+```sh
+curl -fsSL https://fling.alen.is/install.sh | sh
+```
+
+The script is [`site/public/install.sh`](site/public/install.sh). A disk image
+downloaded in a browser is held back by Gatekeeper, because Fling is not
+notarised; one downloaded with curl is not, because curl does not mark the
+file as downloaded. If you use the disk image, open Fling once from System
+Settings > Privacy & Security > Open Anyway.
 
 The yellow icon sits in the menu bar. A click opens the small window under
 it, at the top right; a right click has "Open Downloads/Fling" and "Quit
