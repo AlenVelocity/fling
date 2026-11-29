@@ -61,6 +61,10 @@ export function Stage() {
   const [line, setLine] = useState("Drag the card up and let go.");
   const count = useRef(0);
   const ids = useRef(0);
+  /** How the card in hand got there: dropped in from above, or caught at the end of a yank's flight. */
+  const arrival = useRef<"drop" | "catch">("drop");
+  /** The landed card a yank just lifted. The flight takes its place, so it leaves at once instead of fading. */
+  const lifted = useRef<number | null>(null);
 
   // The first card drops into the hand a moment after the page appears.
   useEffect(() => {
@@ -126,9 +130,11 @@ export function Stage() {
     const last = landed[landed.length - 1];
     if (!last) return;
     const from = poseOnScreen(last.x, last.y, last.tilt);
+    lifted.current = last.id;
     setLanded((all) => all.filter((c) => c.id !== last.id));
     setLine("Caught it.");
     if (still || !from) {
+      arrival.current = "drop";
       setHand(last.item);
       return;
     }
@@ -138,6 +144,7 @@ export function Stage() {
   /** Puts the next example in the hand. */
   const share = () => {
     if (hand || flight) return;
+    arrival.current = "drop";
     setHand(ITEMS[count.current % ITEMS.length]);
     setLine("Drag the card up and let go.");
   };
@@ -164,7 +171,11 @@ export function Stage() {
   const onFlightDone = () => {
     if (!flight) return;
     if ("land" in flight.then) land(flight.then.land);
-    else setHand(flight.item);
+    else {
+      // The flight already brought it to rest in the slot; it must not drop in again.
+      arrival.current = "catch";
+      setHand(flight.item);
+    }
     setFlight(null);
   };
 
@@ -186,7 +197,7 @@ export function Stage() {
                 />
               )}
             </AnimatePresence>
-            <AnimatePresence>
+            <AnimatePresence custom={lifted.current}>
               {landed.map((card) => (
                 <div
                   key={card.id}
@@ -207,7 +218,14 @@ export function Stage() {
                     // It squashes on touching down and settles on a spring.
                     initial={still ? { opacity: 0 } : { scaleX: 1.08, scaleY: 0.92 }}
                     animate={still ? { opacity: 1 } : { scaleX: 1, scaleY: 1 }}
-                    exit={{ opacity: 0, y: 14, transition: { duration: 0.16 } }}
+                    variants={{
+                      // A yanked card is already on its way back as the flight; anything else fades out.
+                      gone: (liftedId: number | null) =>
+                        liftedId === card.id
+                          ? { opacity: 0, transition: { duration: 0 } }
+                          : { opacity: 0, y: 14, transition: { duration: 0.16 } },
+                    }}
+                    exit="gone"
                     transition={{ type: "spring", stiffness: 520, damping: 17 }}
                   >
                     <Face item={card.item} />
@@ -235,9 +253,16 @@ export function Stage() {
                   onDrag={(_, info) => setAim(info.offset.y < -8 ? aimOf(info) : null)}
                   onDragEnd={onDragEnd}
                   whileTap={{ scale: 0.97 }}
-                  // A new card drops in from above, the way a pulled one does.
-                  initial={still ? { opacity: 0 } : { y: "-135%", rotate: -4 }}
-                  animate={still ? { opacity: 1 } : { y: 0, rotate: 0 }}
+                  // A new card drops in from above. A caught one is already in place
+                  // and only squashes a little, the way a card does landing on the monitor.
+                  initial={
+                    still
+                      ? { opacity: 0 }
+                      : arrival.current === "catch"
+                        ? { scaleX: 1.06, scaleY: 0.94 }
+                        : { y: "-135%", rotate: -4 }
+                  }
+                  animate={still ? { opacity: 1 } : { y: 0, rotate: 0, scaleX: 1, scaleY: 1 }}
                   transition={{ type: "spring", stiffness: 260, damping: 22 }}
                 >
                   <Face item={hand} />
