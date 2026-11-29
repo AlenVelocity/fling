@@ -62,9 +62,9 @@ npm install
 npm run dev
 ```
 
-`npm run build` leaves static files in `site/dist`. The `vercel.json` at the
-top of the repository tells Vercel to build exactly that, so importing the
-repository there is all it takes to publish it. The version and the download
+`npm run build` leaves static files in `site/dist`. To publish it on Vercel,
+import the repository and set the project's Root Directory to `site`;
+[site/vercel.json](site/vercel.json) says the rest. The version and the download
 links come from [site/src/release.ts](site/src/release.ts).
 
 ## What you need to build it

@@ -2,7 +2,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 // The landing page. `npm run build` leaves a static folder, site/dist, that
-// any host can serve; vercel.json at the repository root tells Vercel how.
+// any host can serve; vercel.json beside this file tells Vercel how.
 export default defineConfig({
   plugins: [react()],
   clearScreen: false,
