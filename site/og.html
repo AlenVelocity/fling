@@ -1,0 +1,141 @@
+<!doctype html>
+<!-- The picture a link to the site unfurls with: public/og.png, 1200 x 630.
+     This file is its source and is not part of the built site. After changing
+     it, draw the picture again with any headless Chromium, from this folder:
+
+       chrome --headless --hide-scrollbars --window-size=1200,630 \
+         --screenshot=public/og.png og.html
+
+     It wears the same design as the page (DESIGN.md): the yellow field, the
+     one card, one typeface. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Fling: the link preview picture</title>
+    <style>
+      @font-face {
+        font-family: "Gabarito Variable";
+        src: url("node_modules/@fontsource-variable/gabarito/files/gabarito-latin-wght-normal.woff2") format("woff2");
+        font-weight: 400 900;
+      }
+
+      html,
+      body {
+        margin: 0;
+      }
+
+      body {
+        position: relative;
+        width: 1200px;
+        height: 630px;
+        overflow: hidden;
+        background: #ffd644;
+        color: #17140d;
+        font-family: "Gabarito Variable", system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .wordmark {
+        position: absolute;
+        top: 64px;
+        left: 80px;
+        font-size: 40px;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+        line-height: 1;
+      }
+
+      .pitch {
+        position: absolute;
+        left: 80px;
+        bottom: 72px;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 116px;
+        font-weight: 700;
+        letter-spacing: -0.03em;
+        line-height: 1;
+      }
+
+      p {
+        margin: 28px 0 0;
+        color: #5c5120;
+        font-size: 32px;
+        font-weight: 500;
+        line-height: 1.2;
+      }
+
+      /* The card, leaning the way it does in the icon. Its shadow is the only
+         one, because the card is the only thing that floats. */
+      .card {
+        position: absolute;
+        top: 112px;
+        right: 96px;
+        width: 276px;
+        height: 359px;
+        padding: 28px;
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        background: #fffdf7;
+        border-radius: 36px;
+        box-shadow: 0 14px 34px rgb(23 20 13 / 0.2);
+        transform: rotate(14deg);
+      }
+
+      .kind {
+        display: grid;
+        place-items: center;
+        width: 76px;
+        height: 76px;
+        background: #ffd644;
+        border-radius: 22px;
+      }
+
+      .kind svg {
+        width: 56%;
+        height: 56%;
+        fill: none;
+        stroke: #17140d;
+        stroke-width: 2.2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      .card strong {
+        margin-top: auto;
+        font-size: 32px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        line-height: 1.1;
+      }
+
+      .card small {
+        margin-top: 6px;
+        color: #6b665a;
+        font-size: 21px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wordmark">Fling</div>
+
+    <div class="pitch">
+      <h1>Throw it at<br />the screen.</h1>
+      <p>Flick your phone. It lands on your computer.</p>
+    </div>
+
+    <div class="card">
+      <span class="kind">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.2 1.2" />
+          <path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2" />
+        </svg>
+      </span>
+      <strong>fling.alen.is</strong>
+      <small>Link</small>
+    </div>
+  </body>
+</html>
