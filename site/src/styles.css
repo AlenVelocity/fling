@@ -25,9 +25,10 @@
 }
 
 /* Dark is the light design with the field switched off: yellow shrinks to
-   the few things under --sun. */
+   the few things under --sun. It follows the system unless the toggle in the
+   top bar has set data-theme on <html> (see index.html and Theme.tsx). */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --field: #14120c;
     --card: #24211a;
     --ink: #f5eed8;
@@ -37,6 +38,22 @@
     --shadow: 0 0 0;
     --screen: #0c0b07;
   }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --field: #14120c;
+  --card: #24211a;
+  --ink: #f5eed8;
+  --ink-soft: #a69e88;
+  --card-soft: #a69e88;
+  --line: rgb(245 238 216 / 0.16);
+  --shadow: 0 0 0;
+  --screen: #0c0b07;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
 }
 
 *,
@@ -138,8 +155,51 @@ footer {
   border-radius: 10px;
 }
 
+/* The theme switch (Theme.tsx): the new page is clipped to a growing circle
+   over the old one, instead of the default crossfade. */
+.theme-switching::view-transition-old(root),
+.theme-switching::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+.theme-switching::view-transition-new(root) {
+  z-index: 1;
+}
+
+.theme {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 10px;
+  color: var(--ink-soft);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 140ms var(--ease-out);
+}
+
+.theme:active {
+  transform: scale(0.94);
+}
+
+.theme svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 @media (hover: hover) and (pointer: fine) {
-  .top nav a:hover {
+  .top nav a:hover,
+  .theme:hover {
     color: var(--ink);
   }
 }

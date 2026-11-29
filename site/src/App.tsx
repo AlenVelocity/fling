@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { DOWNLOADS, REPO, VERSION } from "./release";
 import { Stage } from "./Stage";
+import { ThemeToggle } from "./Theme";
 
 // What Fling does, one gesture a row. `move` names the little animation the
 // phone drawing plays when the row is pointed at (see styles.css).
@@ -42,6 +43,7 @@ export function App() {
         <nav>
           <a href="#get">Download</a>
           <a href={REPO}>GitHub</a>
+          <ThemeToggle />
         </nav>
       </header>
 
