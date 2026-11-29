@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- macOS only. Tauri merges this file into the app's Info.plist. -->
+
+	<!-- A menu-bar app from the first moment: no Dock icon, not even a
+	     flash of one while it starts, and no entry in the app switcher. -->
+	<key>LSUIElement</key>
+	<true/>
+
+	<!-- What macOS shows when it asks whether Fling may use the local
+	     network. Without that permission the phone cannot find or reach it. -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Fling uses your Wi-Fi network so your phone can find this Mac and throw things at it.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_fling._tcp</string>
+	</array>
+
+	<!-- Shown the first time something thrown is saved. -->
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Fling saves the files and pictures you throw in Downloads/Fling.</string>
+</dict>
+</plist>

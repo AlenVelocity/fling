@@ -1,0 +1,98 @@
+package dev.fling.app.net
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+/**
+ * The few things Fling remembers between launches: who this phone is, the
+ * token for each computer it has paired with (PROTOCOL.md section 3), where
+ * each of those computers was last reached, and how to aim at them.
+ */
+class Store(context: Context) {
+    private val prefs = context.getSharedPreferences("fling", Context.MODE_PRIVATE)
+
+    /** A random id made on first launch. It is how a computer recognises this phone. */
+    val deviceId: String
+        get() {
+            prefs.getString("device_id", null)?.let { return it }
+            val fresh = UUID.randomUUID().toString().replace("-", "")
+            prefs.edit().putString("device_id", fresh).apply()
+            return fresh
+        }
+
+    fun tokenFor(pcId: String): String? = prefs.getString("token_$pcId", null)
+
+    fun saveToken(pcId: String, token: String) {
+        prefs.edit().putString("token_$pcId", token).apply()
+    }
+
+    fun forgetToken(pcId: String) {
+        prefs.edit().remove("token_$pcId").apply()
+    }
+
+    /**
+     * False when the person chose buttons over moving the phone: flicks and
+     * yanks are then ignored, and nothing is aimed by pointing.
+     */
+    var motionGestures: Boolean
+        get() = prefs.getBoolean("motion_gestures", true)
+        set(value) {
+            prefs.edit().putBoolean("motion_gestures", value).apply()
+        }
+
+    /**
+     * A calibration, kept per computer and per arrangement of its monitors.
+     * [layout] names the arrangement (see `Computer.layout`), so when a
+     * monitor is switched off and on again, or the app is restarted, the
+     * calibration made for that arrangement comes back by itself.
+     */
+    fun calibrationFor(pcId: String, layout: String): String? = prefs.getString("calibration_${pcId}_$layout", null)
+
+    fun saveCalibration(pcId: String, layout: String, mapping: String) {
+        prefs.edit().putString("calibration_${pcId}_$layout", mapping).apply()
+    }
+
+    /**
+     * The computers this phone has linked with, each with the address that
+     * last worked. They are tried at every launch, so a computer the
+     * network search misses is still found.
+     */
+    fun knownPcs(): List<FoundPc> {
+        val saved = runCatching { JSONArray(prefs.getString("known_pcs", "[]")) }.getOrNull() ?: return emptyList()
+        return (0 until saved.length()).mapNotNull { i ->
+            val pc = saved.optJSONObject(i) ?: return@mapNotNull null
+            val id = pc.optString("id")
+            val host = pc.optString("host")
+            val port = pc.optInt("port")
+            if (id.isEmpty() || host.isEmpty() || port !in 1..65535) null
+            else FoundPc(id, pc.optString("name", host), listOf(host), port)
+        }
+    }
+
+    /** Remembers that the computer [id] answered at [host]:[port]. */
+    fun rememberPc(id: String, name: String, host: String, port: Int) {
+        if (id.isEmpty() || host.isEmpty()) return
+        val all = knownPcs().filter { it.id != id } + FoundPc(id, name, listOf(host), port)
+        val saved = JSONArray()
+        for (pc in all) {
+            saved.put(JSONObject().put("id", pc.id).put("name", pc.name).put("host", pc.hosts.first()).put("port", pc.port))
+        }
+        prefs.edit().putString("known_pcs", saved.toString()).apply()
+    }
+
+    /** The computer things were last sent to, so the app opens aimed at it. */
+    var lastTarget: String?
+        get() = prefs.getString("last_target", null)
+        set(value) {
+            prefs.edit().putString("last_target", value).apply()
+        }
+
+    /** An address typed by hand, for a computer the network search cannot find. */
+    var manualAddress: String?
+        get() = prefs.getString("manual_address", null)
+        set(value) {
+            prefs.edit().putString("manual_address", value).apply()
+        }
+}

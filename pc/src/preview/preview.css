@@ -1,0 +1,78 @@
+/* The window a thrown picture opens in: the picture, and nothing else until
+   the pointer is over it. */
+
+body {
+  /* The same colour as the card that grew into this window, so the swap
+     from one to the other cannot be seen. */
+  background: var(--card);
+}
+
+#picture {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+body.is-shown #picture {
+  opacity: 1;
+}
+
+#grip {
+  position: fixed;
+  inset: 0;
+  cursor: grab;
+}
+#grip:active {
+  cursor: grabbing;
+}
+
+.bar {
+  position: fixed;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  gap: 6px;
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+/* Visible on hover with a mouse, and whenever a key lands on a button. */
+body:hover .bar,
+.bar:focus-within {
+  opacity: 1;
+}
+
+.bar button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  /* Solid enough to read over any picture. */
+  background: rgb(23 20 13 / 0.82);
+  color: #fffdf7;
+  transition: transform 160ms var(--ease-out);
+}
+.bar button:active {
+  transform: scale(0.94);
+}
+.bar svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.bar :focus-visible {
+  outline-color: #fffdf7;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .bar button:hover {
+    background: #17140d;
+  }
+}

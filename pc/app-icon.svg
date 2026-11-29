@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Fling's icon: the card, on sticky-note yellow. One object, leaning the
+       way a tossed note comes to rest. Nothing else, so it still reads at
+       the size of a tray icon.
+       Regenerate every icon size with: npx tauri icon app-icon.svg
+       The phone's launcher icon is the same drawing, in
+       android/app/src/main/res/drawable/ic_launcher_foreground.xml. -->
+  <rect width="512" height="512" rx="116" fill="#FFD644"/>
+  <rect x="162" y="124" width="188" height="264" rx="40" transform="rotate(14 256 256)" fill="#17140D"/>
+</svg>

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Fling</title>
+    <script type="module" src="/src/preview/preview.ts"></script>
+  </head>
+  <body>
+    <!-- preview.ts puts the picture here once it knows which file to show. -->
+    <div id="frame"></div>
+    <!-- Covers the picture so the whole window can be dragged by it. -->
+    <div id="grip" data-tauri-drag-region></div>
+    <div class="bar">
+      <button id="reveal" type="button" aria-label="Show in folder" title="Show in folder">
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.6l1.4 1.6h5A1.5 1.5 0 0 1 14 6.1v5.4a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" />
+        </svg>
+      </button>
+      <button id="close" type="button" aria-label="Close" title="Close (Esc)">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+      </button>
+    </div>
+  </body>
+</html>

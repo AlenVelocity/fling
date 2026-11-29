@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Only what the system needs before Compose draws the first frame:
+         the window behind the app and the launcher icon. Everything else
+         lives in ui/Theme.kt. -->
+    <color name="field">#FFD644</color>
+    <color name="ink">#17140D</color>
+    <color name="sun">#FFD644</color>
+    <color name="card">#FFFDF7</color>
+</resources>

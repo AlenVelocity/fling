@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The card, the same drawing as pc/app-icon.svg. That artwork is 512 units
+     wide; the outer group shrinks it into the middle of the 108dp
+     adaptive-icon canvas so launcher masks never clip it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.125"
+        android:scaleY="0.125"
+        android:translateX="22"
+        android:translateY="22">
+        <group
+            android:pivotX="256"
+            android:pivotY="256"
+            android:rotation="14">
+            <path
+                android:fillColor="#17140D"
+                android:pathData="M202,124 h108 a40,40 0 0 1 40,40 v184 a40,40 0 0 1 -40,40 h-108 a40,40 0 0 1 -40,-40 v-184 a40,40 0 0 1 40,-40 z" />
+        </group>
+    </group>
+</vector>

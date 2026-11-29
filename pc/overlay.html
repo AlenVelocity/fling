@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Fling overlay</title>
+    <script type="module" src="/src/overlay/overlay.ts"></script>
+  </head>
+  <body>
+    <!-- Everything here is decoration over someone's desktop. The toasts are
+         the only interactive part, and Windows announces nothing from a
+         window that never takes focus, so the stage is hidden from
+         assistive tech rather than half-exposed. -->
+    <div id="stage" aria-hidden="true"></div>
+  </body>
+</html>

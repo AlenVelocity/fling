@@ -1,0 +1,459 @@
+/* The overlay covers a whole monitor and is see-through. Only what a throw
+   puts here is ever visible. */
+
+html,
+body {
+  background: transparent;
+}
+
+#stage {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* ----- the card ---------------------------------------------------------
+   Two boxes: .flyer carries position, tilt and depth; .card inside it
+   carries squash and stretch. Keeping them apart lets the card stretch
+   along its own travel while it is tilted. */
+
+.flyer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform, opacity;
+}
+
+.card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  /* One fixed size. A toast that changed width when its second line changed
+     ("1.2 MB" to "Saved to Downloads/Fling") would shift under the pointer. */
+  width: 304px;
+  padding: 12px 18px 12px 12px;
+  border-radius: var(--r-card);
+  background: var(--card);
+  color: var(--ink);
+  /* A hairline keeps a white card readable over a white page. */
+  box-shadow: 0 0 0 1px var(--line);
+  will-change: transform;
+}
+
+/* Depth without animating box-shadow: a wide soft shadow for "in the air"
+   and a tight one for "on the surface", cross-faded by opacity. */
+.card__shadow {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.card__shadow--far {
+  box-shadow: 0 36px 72px rgb(var(--shadow) / 0.3);
+}
+.card__shadow--near {
+  box-shadow:
+    0 10px 26px rgb(var(--shadow) / 0.2),
+    0 1px 3px rgb(var(--shadow) / 0.2);
+  opacity: 0;
+}
+
+.card__tag {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--sun);
+  /* Always the light-mode ink: the tag is yellow in both themes. */
+  color: #17140d;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.card__tag svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.card__tag--letters {
+  font-size: 15px;
+  letter-spacing: -0.02em;
+}
+
+.card__text {
+  flex: 1;
+  min-width: 0;
+}
+.card__title {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.card--text .card__title {
+  display: -webkit-box;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.card__sub {
+  margin-top: 1px;
+  overflow: hidden;
+  color: var(--card-soft);
+  font-size: 13px;
+  line-height: 1.3;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  /* A short blur hides the moment two different lines overlap. */
+  transition:
+    opacity 150ms ease,
+    filter 150ms ease;
+}
+.card__sub.is-swapping {
+  opacity: 0;
+  filter: blur(2px);
+}
+.card--failed .card__sub {
+  color: var(--danger);
+}
+
+.card__ring {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-left: 2px;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+.card__ring.is-on {
+  opacity: 1;
+}
+.card__ring circle {
+  fill: none;
+  stroke-width: 2.5;
+}
+.card__ring .track {
+  stroke: var(--line);
+}
+.card__ring .fill {
+  stroke: var(--ink);
+  stroke-linecap: round;
+  transform: rotate(-90deg);
+  transform-origin: 50% 50%;
+  transition: stroke-dashoffset 120ms linear;
+}
+
+/* A picture has nothing to show until its bytes are here, so its card is a
+   blank print with the same proportions as a photo. */
+.card--image {
+  display: grid;
+  place-items: center;
+  width: 216px;
+  height: 162px;
+  padding: 0;
+}
+.card--image .card__tag {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+}
+.card--image .card__tag svg {
+  width: 24px;
+  height: 24px;
+}
+.card--image .card__ring {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  margin: 0;
+}
+.card--image .card__text {
+  position: absolute;
+  right: 44px;
+  bottom: 12px;
+  left: 14px;
+}
+.card--image .card__title {
+  display: none;
+}
+
+/* ----- at rest ---------------------------------------------------------- */
+
+.flyer.is-resting .card {
+  pointer-events: auto;
+  transition: transform 160ms var(--ease-out);
+}
+.flyer.is-resting .card--file {
+  cursor: pointer;
+}
+.flyer.is-resting .card:active {
+  transform: scale(0.97);
+}
+
+/* Leaving is quicker than arriving. */
+.flyer.is-leaving {
+  opacity: 0;
+  transition:
+    transform 200ms var(--ease-out),
+    opacity 180ms ease;
+}
+
+/* A picture's card grows into the place its preview window will take. */
+.flyer.is-morphing {
+  transition: transform 300ms var(--ease-out);
+}
+.flyer.is-morphing .card {
+  box-shadow: none;
+  transition:
+    transform 300ms var(--ease-out),
+    border-radius 300ms var(--ease-out);
+}
+.flyer.is-morphing .card > :not(.card__shadow) {
+  opacity: 0;
+  transition: opacity 100ms ease;
+}
+.flyer.is-handed-over {
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+/* ----- the ring where a card lands -------------------------------------- */
+
+.ripple {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 128px;
+  height: 128px;
+  margin: -64px 0 0 -64px;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 2.5px var(--sun),
+    inset 0 0 0 3.5px rgb(23 20 13 / 0.28);
+  pointer-events: none;
+}
+
+/* ----- where the phone is pointing -------------------------------------- */
+
+.aim {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  transition: opacity 140ms ease;
+  will-change: transform;
+}
+.aim.is-on {
+  opacity: 1;
+}
+/* Yellow dot, dark ring, light ring: one of the three shows on anything. */
+.aim::before {
+  content: "";
+  position: absolute;
+  top: -8px;
+  left: -8px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--sun);
+  box-shadow:
+    0 0 0 2px #17140d,
+    0 0 0 3.5px rgb(255 253 247 / 0.9),
+    0 4px 12px rgb(0 0 0 / 0.35);
+}
+.aim::after {
+  content: "";
+  position: absolute;
+  top: -22px;
+  left: -22px;
+  width: 44px;
+  height: 44px;
+  border: 1.5px solid rgb(23 20 13 / 0.6);
+  border-radius: 50%;
+  outline: 1.5px solid rgb(255 253 247 / 0.65);
+}
+
+/* ----- calibration target ----------------------------------------------- */
+
+.target {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+.target.is-on {
+  opacity: 1;
+}
+.target__ring {
+  position: absolute;
+  top: -56px;
+  left: -56px;
+  width: 112px;
+  height: 112px;
+  border: 3px solid var(--sun);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1.5px #17140d,
+    inset 0 0 0 1.5px #17140d;
+  /* The one thing in Fling that moves while it waits. It stops at the tap. */
+  animation: breathe 1.4s var(--ease-in-out) infinite alternate;
+}
+.target__dot {
+  position: absolute;
+  top: -9px;
+  left: -9px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--sun);
+  box-shadow: 0 0 0 2px #17140d;
+}
+.target__label {
+  position: absolute;
+  top: 80px;
+  left: 0;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: #17140d;
+  color: #ffd644;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+@keyframes breathe {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.12);
+  }
+}
+
+/* ----- a pull lifting off ----------------------------------------------- */
+
+.ghost {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 132px;
+  height: 88px;
+  margin: -44px 0 0 -66px;
+  border-radius: 18px;
+  background: var(--card);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 14px 32px rgb(var(--shadow) / 0.26);
+  pointer-events: none;
+}
+
+/* ----- a grab: what the phone would take ------------------------------------
+   The same three rings as the aim marker, so the outline reads on any
+   window: yellow between two dark hairlines. */
+
+.grab-frame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-shadow:
+    inset 0 0 0 2.5px var(--sun),
+    inset 0 0 0 4px rgb(23 20 13 / 0.5),
+    0 0 0 1.5px rgb(23 20 13 / 0.5);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+.grab-frame--box {
+  background: rgb(255 214 68 / 0.14);
+}
+.grab-frame.is-on {
+  opacity: 1;
+}
+
+.grab-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: 420px;
+  padding: 5px 12px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #17140d;
+  color: #ffd644;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+.grab-label.is-on {
+  opacity: 1;
+}
+
+/* The blink when something is taken. */
+.grab-flash {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: var(--card);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Just before the screen is photographed every mark comes off at once. A
+   fade would end up in the picture. */
+#stage.is-wiped .aim,
+#stage.is-wiped .grab-frame,
+#stage.is-wiped .grab-label {
+  opacity: 0;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .target__ring {
+    animation: none;
+  }
+  .flyer,
+  .flyer .card {
+    transition-duration: 1ms !important;
+  }
+}
+
+/* ----- demo mode, plain browser only ------------------------------------- */
+
+body.demo {
+  background: linear-gradient(90deg, #f4f2ec 0 50%, #1b1d22 50% 100%);
+}
+body.demo #stage {
+  pointer-events: auto;
+}
+.demo-hint {
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #17140d;
+  color: #fffdf7;
+  font-size: 13px;
+}

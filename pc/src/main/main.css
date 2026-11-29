@@ -1,0 +1,227 @@
+/* The tray window: 340 x 420, no title bar. One sentence, or six digits. */
+
+body {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  background: var(--field);
+}
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 12px 0 22px;
+}
+
+.wordmark {
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  /* Let a press on the name drag the window like the rest of the header. */
+  pointer-events: none;
+}
+
+.close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-chip);
+  color: var(--ink-soft);
+  transition:
+    background-color 150ms ease,
+    transform 160ms var(--ease-out);
+}
+.close svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+.close:active {
+  transform: scale(0.94);
+}
+
+main {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 0;
+  padding: 0 22px;
+}
+
+/* A view fades out, the next one rises in. Leaving is the quicker half. */
+.view {
+  transition:
+    opacity 200ms var(--ease-out),
+    transform 200ms var(--ease-out);
+}
+.view.is-entering {
+  opacity: 0;
+  transform: translateY(6px);
+}
+.view.is-leaving {
+  opacity: 0;
+  transition-duration: 110ms;
+}
+
+h1 {
+  margin: 0 0 10px;
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+p {
+  max-width: 30ch;
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 15px;
+}
+
+.lead {
+  margin-bottom: 2px;
+}
+
+/* ----- the pairing code -------------------------------------------------- */
+
+.code {
+  display: flex;
+  align-items: baseline;
+  margin: 20px 0 22px -2px;
+  font-size: 64px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+.code span {
+  display: inline-block;
+  min-width: 0.6em;
+  text-align: center;
+  /* Each digit drops into place a beat after the one before it. */
+  animation: digit-in 320ms var(--ease-out) backwards;
+  animation-delay: calc(var(--i) * 38ms + 90ms);
+}
+.code .gap {
+  width: 16px;
+  min-width: 0;
+}
+@keyframes digit-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .code {
+    color: var(--sun);
+  }
+}
+
+.quiet {
+  align-self: flex-start;
+  min-height: 36px;
+  /* The label lines up with the text above; the padding only widens the target. */
+  margin-left: -10px;
+  padding: 0 10px;
+  border-radius: var(--r-chip);
+  color: var(--ink-soft);
+  font-size: 15px;
+  font-weight: 500;
+  transition:
+    background-color 150ms ease,
+    transform 160ms var(--ease-out);
+}
+.quiet:active {
+  transform: scale(0.97);
+}
+
+/* ----- linked phones ------------------------------------------------------ */
+
+.phones {
+  margin: 22px 0 0;
+  padding: 0;
+  border-top: 1.5px solid var(--line);
+  list-style: none;
+}
+.phones li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  border-bottom: 1.5px solid var(--line);
+}
+.phones .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.phones .here {
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+.phones .quiet {
+  align-self: center;
+  margin: 0 -10px 0 0;
+  font-size: 13px;
+}
+
+footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 22px 16px;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+footer button {
+  min-height: 28px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+  transition: text-decoration-color 150ms ease;
+}
+#address {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .close:hover,
+  .quiet:hover {
+    background: var(--field-sunk);
+  }
+  .quiet:hover,
+  .close:hover {
+    color: var(--ink);
+  }
+  footer button:hover {
+    color: var(--ink);
+    text-decoration-color: currentColor;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .view,
+  .view.is-entering {
+    transform: none;
+  }
+  .code span {
+    animation-name: fade-in;
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+}

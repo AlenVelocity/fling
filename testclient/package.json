@@ -1,0 +1,18 @@
+{
+  "name": "fling-testclient",
+  "private": true,
+  "version": "0.1.0",
+  "license": "MIT",
+  "description": "A fake phone for testing the Fling PC app",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "fling": "node fling-test.ts",
+    "test": "node fling-test.ts test"
+  },
+  "dependencies": {
+    "bonjour-service": "^1.4.4"
+  }
+}

@@ -1,0 +1,76 @@
+/* Fling's design tokens for the PC. The same values live in the Android
+   app's Theme.kt; DESIGN.md explains each one. Change both files together. */
+
+:root {
+  color-scheme: light dark;
+
+  --field: #ffd644;
+  --field-sunk: #f2c22b;
+  --card: #fffdf7;
+  --ink: #17140d;
+  --ink-soft: #5c5120;
+  --card-soft: #6b665a;
+  --sun: #ffd644;
+  --danger: #c7341c;
+  --line: rgb(23 20 13 / 0.12);
+  --shadow: 23 20 13;
+
+  --r-chip: 10px;
+  --r-field: 16px;
+  --r-card: 20px;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+
+  --font: "Gabarito Variable", "Gabarito", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --field: #14120c;
+    --field-sunk: #0c0b07;
+    --card: #24211a;
+    --ink: #f5eed8;
+    --ink-soft: #a69e88;
+    --card-soft: #a69e88;
+    --danger: #ff8a70;
+    --line: rgb(245 238 216 / 0.14);
+    --shadow: 0 0 0;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  font-family: var(--font);
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+  /* These are app windows, not documents: nothing should select or drag. */
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+  overflow: hidden;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}

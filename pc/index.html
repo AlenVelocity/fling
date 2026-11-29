@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Fling</title>
+    <script type="module" src="/src/main/main.ts"></script>
+  </head>
+  <body>
+    <header data-tauri-drag-region>
+      <span class="wordmark">Fling</span>
+      <button class="close" id="close" type="button" aria-label="Hide Fling">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+      </button>
+    </header>
+
+    <main id="view" aria-live="polite"></main>
+
+    <footer>
+      <button id="folder" type="button">Open Downloads/Fling</button>
+      <span id="address" title="Type this into the phone if it cannot find this computer"></span>
+    </footer>
+  </body>
+</html>

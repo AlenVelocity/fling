@@ -1,0 +1,33 @@
+node_modules
+target
+dist
+gen
+*.log
+.DS_Store
+.impeccable
+.vercel
+.env*
+
+# Android build output, and the file that says where this machine's SDK is.
+android/.gradle
+android/.kotlin
+android/build
+android/app/build
+android/local.properties
+*.jks
+*.keystore
+
+# Editor and agent settings.
+.claude
+.idea
+.vscode
+
+# What moving files between two machines leaves behind.
+.transfer
+*.orig
+*.rej
+
+# What the test client leaves behind.
+.fling-test.json
+.scratch
+pulled
