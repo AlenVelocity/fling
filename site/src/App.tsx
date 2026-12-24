@@ -1,161 +1,154 @@
-import { useState } from "react";
-import { DOWNLOADS, REPO, VERSION } from "./release";
-import { Stage } from "./Stage";
+import { useEffect, useRef, useState } from "react";
+import { DOWNLOADS, MAC_INSTALL, REPO, RELEASE, VERSION } from "./release";
 import { ThemeToggle } from "./Theme";
+import { Lip } from "./Lip";
+import { Stage } from "./Stage";
 
-// What Fling does, one gesture a row. `move` names the little animation the
-// phone drawing plays when the row is pointed at (see styles.css).
-const MOVES = [
-  {
-    move: "flick",
-    verb: "Flick",
-    what: "Share anything to Fling, point the phone at a screen and flick. It lands where you aimed. A link opens, text is copied, a picture opens, a file is saved.",
-  },
-  {
-    move: "yank",
-    verb: "Yank",
-    what: "Pull the phone back toward you and that computer's clipboard arrives as a card. Text you have only selected comes too, without copying it first.",
-  },
-  {
-    move: "grab",
-    verb: "Grab",
-    what: "Hold Grab and point. An outline shows what you would take: a link, a picture, a file, a whole window, or a box you draw with your thumb.",
-  },
-  {
-    move: "carry",
-    verb: "Carry",
-    what: "Stay linked with a PC and a Mac at once. Point at one and yank, turn to the other and flick. The card never leaves your hand in between.",
-  },
-  {
-    move: "tap",
-    verb: "Or tap",
-    what: "Every gesture has a button. Leave the phone on the desk and it all still works.",
-  },
-] as const;
+function CopyInstall() {
+  const [label, setLabel] = useState("Copy");
+  return (
+    <div className="command">
+      <code>{MAC_INSTALL}</code>
+      <button
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(MAC_INSTALL);
+            setLabel("Copied");
+          } catch {
+            setLabel("Select the command to copy");
+          }
+        }}
+      >
+        {label}
+      </button>
+    </div>
+  );
+}
 
-export function App() {
+function Downloads() {
   return (
     <>
-      <header className="top">
-        <a className="wordmark" href="/" aria-label="Fling, home">
-          Fling
-        </a>
-        <nav>
-          <a href="#get">Download</a>
-          <a href={REPO}>GitHub</a>
-          <ThemeToggle />
-        </nav>
-      </header>
-
-      <main>
-        <section className="hero">
-          <div className="pitch">
-            <h1>Throw it at the screen.</h1>
-            <p>
-              Fling sends what is on your phone to your computer the way you would toss a sticky note at a monitor:
-              point, flick, and it lands where you aimed.
-            </p>
-            <div className="actions">
-              <a className="primary" href="#get">
-                Download {VERSION}
-              </a>
-              <a className="text" href={REPO}>
-                Read the source
-              </a>
-            </div>
-            <p className="fine">Android phone. Windows PC or Mac. Your own Wi-Fi, no account.</p>
+      <h2>Get Fling</h2>
+      <p>
+        Install the same <a href={RELEASE}>{VERSION} pre-release</a> on your phone and computer.
+      </p>
+      {DOWNLOADS.map(({ system, needs, name, href, note }) => (
+        <div className="download" key={system}>
+          <h3>
+            <a href={href} download={name} title={name}>
+              {system} ↓
+            </a>
+          </h3>
+          <div>
+            <strong>{needs}</strong>
+            <p>{note}</p>
+            {system === "Mac" && (
+              <>
+                <strong>Or install from Terminal</strong>
+                <CopyInstall />
+              </>
+            )}
           </div>
-          <Stage />
-        </section>
-
-        <section className="moves" aria-labelledby="moves-title">
-          <h2 id="moves-title">Five things to do with it</h2>
-          <ul>
-            {MOVES.map((m) => (
-              <li key={m.move} className={`move move-${m.move}`}>
-                <span className="glyph" aria-hidden="true">
-                  <i />
-                </span>
-                <h3>{m.verb}</h3>
-                <p>{m.what}</p>
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        <section className="plain" aria-labelledby="plain-title">
-          <h2 id="plain-title">Nothing between the two but your Wi-Fi</h2>
-          <div className="facts">
-            <p>
-              The phone finds the computer on your network and connects to it directly. There is no account to make and
-              no server in the middle, so nothing you throw leaves the room.
-            </p>
-            <p>
-              A phone pairs once, with a six-digit code the computer shows. After that it reconnects by itself, and the
-              computer's window can forget it again with one click.
-            </p>
-            <p>
-              It is open source under the MIT licence. The wire format is one readable file, and the thresholds for a
-              flick and a yank are in another, each with a comment saying what it does.
-            </p>
-          </div>
-        </section>
-
-        <section className="get" id="get" aria-labelledby="get-title">
-          <h2 id="get-title">Get Fling {VERSION}</h2>
-          <p className="lead">You need the phone app and the app for each computer you want to throw at.</p>
-          <ul>
-            {DOWNLOADS.map((d) => (
-              <li key={d.system}>
-                <div>
-                  <h3>{d.system}</h3>
-                  <p>{d.needs}</p>
-                </div>
-                <div className="note">
-                  <p>{d.note}</p>
-                  {d.command && <Command text={d.command} />}
-                </div>
-                <a className="outline" href={d.href} aria-label={`Download Fling for ${d.system}, ${d.name}`}>
-                  {d.name}
-                </a>
-              </li>
-            ))}
-          </ul>
-          <p className="fine">
-            Then put them on the same Wi-Fi and open Fling on each. The <a href={`${REPO}#readme`}>README</a> walks
-            through pairing, calibrating and everything a release has and has not been tried on.
-          </p>
-        </section>
-      </main>
-
-      <footer>
-        <span className="wordmark">Fling</span>
-        <span>
-          {VERSION} · MIT · <a href={REPO}>github.com/AlenVelocity/fling</a>
-        </span>
-      </footer>
+        </div>
+      ))}
+      <a href={REPO + "#pair-the-phone-with-the-pc"}>Pair your devices</a>
     </>
   );
 }
 
-/** A command to paste into a terminal, with a button that copies it. */
-function Command({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1600);
-    } catch {
-      // No clipboard access: the command is still there to select by hand.
-    }
-  };
+function Guide() {
   return (
-    <div className="command">
-      <code>{text}</code>
-      <button type="button" className="quiet" onClick={copy} aria-label="Copy the install command">
-        {copied ? "Copied" : "Copy"}
-      </button>
-    </div>
+    <>
+      <h2>How it works</h2>
+      <p>Pair your Android phone with a Mac or Windows PC on your Wi-Fi. No account. No server.</p>
+      <h3>Flick</h3>
+      <p>
+        Pick a photo, file, link, text, album or folder. Point your phone at the screen and flick your wrist. It
+        lands where you aimed.
+      </p>
+      <h3>Yank</h3>
+      <p>Pull your phone back towards you to bring the computer’s clipboard to your phone.</p>
+      <h3>Grab</h3>
+      <p>Hold Receive and point at a link, file or window. Let go to take it. Every gesture has a button, too.</p>
+      <p className="credits">
+        <a href={REPO}>Open source</a> by <a href="https://alen.is">Alen</a>. Type set in{" "}
+        <a href="https://github.com/naipefoundry/gabarito">Gabarito</a> by Naipe Foundry.{" "}
+        <a href="https://www.metmuseum.org/art/collection/search/45434">The Great Wave</a> by Katsushika Hokusai.{" "}
+        <a href="https://www.metmuseum.org/policies/image-resources">The Met Open Access</a> (CC0).
+      </p>
+    </>
+  );
+}
+
+type Page = "get" | "guide" | "show" | "home";
+export function App() {
+  const [page, setPage] = useState<Page>(location.hash === "#get" ? "get" : "home");
+  const [details, setDetails] = useState(page);
+  const notes = useRef<HTMLElement>(null);
+  const panel = page === "get" || page === "guide";
+  const show = page === "show";
+  const previous = useRef<HTMLElement | null>(null);
+  const done = useRef<HTMLButtonElement>(null);
+  const back = useRef<HTMLButtonElement>(null);
+  function open(next: Page) {
+    if (page === "home") previous.current = document.activeElement as HTMLElement;
+    if (next === "guide" || next === "get") setDetails(next);
+    setPage(next);
+    if (location.hash === "#get" && next !== "get")
+      history.replaceState(null, "", location.pathname + location.search);
+  }
+  useEffect(() => {
+    if (panel) notes.current?.scrollTo(0, 0);
+    if (page === "home") previous.current?.focus({ preventScroll: true });
+    else (show ? back : done).current?.focus({ preventScroll: true });
+    function close(e: KeyboardEvent) {
+      if (e.key === "Escape") open("home");
+    }
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [page]);
+  return (
+    <main data-page={page}>
+      <header>
+        <div className="brand">
+          <svg viewBox="190 130 834 742" aria-hidden="true">
+            <path
+              fill="currentColor"
+              d="M230 816C230 384 386 188 1290 166V318C713 335 509 437 454 540H712V680H412V816Z"
+            />
+          </svg>
+          Fling
+        </div>
+        <nav inert={page !== "home"}>
+          <button onClick={() => open("guide")}>How it works</button>
+          <a href={REPO}>GitHub</a>
+          <ThemeToggle />
+        </nav>
+        <button className="exit" inert={!show} ref={back} onClick={() => open("home")}>
+          Back to pocket
+        </button>
+        <button className="exit" inert={!panel} ref={done} onClick={() => open("home")}>
+          Done
+        </button>
+      </header>
+      <Stage active={page === "home"} show={show} launch={() => open("show")} back={() => open("home")} />
+      <div className="front">
+        <Lip open={() => open("get")} close={() => open("home")} hidden={show} raised={panel} />
+        <div className="pitch" inert={page !== "home"}>
+          <h1>Throw it at the screen.</h1>
+          <p>
+            Flick your Android phone. Your files land
+            <br className="narrow" /> where you aim
+            <br className="wide" /> on your Mac or Windows PC.
+          </p>
+          <button className="primary" onClick={() => open("get")}>
+            Download Fling
+          </button>
+        </div>
+        <section ref={notes} className="details" inert={!panel} key={details}>
+          <div>{details === "guide" ? <Guide /> : <Downloads />}</div>
+        </section>
+      </div>
+    </main>
   );
 }

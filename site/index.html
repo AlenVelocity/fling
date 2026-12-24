@@ -19,21 +19,21 @@
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="Fling: throw it at the screen. A white card leaning on a yellow field."
+      content="Fling: throw it at the screen. Hokusai’s Great Wave peeks out of a yellow pocket."
     />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#FFD644" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#14120C" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#FFD21F" />
+    <link rel="preload" as="image" href="/src/great-wave.webp" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <script>
       // A theme picked with the toggle, set before anything is drawn so the
-      // page never flashes the other one. Without a pick it follows the system.
+      // page never flashes the other one. Yellow until you pick dark.
       try {
         var theme = localStorage.getItem("theme");
         if (theme === "light" || theme === "dark") {
           document.documentElement.dataset.theme = theme;
           for (var m of document.querySelectorAll('meta[name="theme-color"]'))
-            m.content = theme === "dark" ? "#14120C" : "#FFD644";
+            m.content = theme === "dark" ? "#15110C" : "#FFD21F";
         }
       } catch (e) {}
     </script>

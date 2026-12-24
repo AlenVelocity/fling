@@ -1,7 +1,9 @@
 #!/bin/sh
-# Installs the latest Fling for macOS into /Applications and opens it.
+# Installs the latest stable or a requested version of Fling for macOS into /Applications and opens it.
 #
 #   curl -fsSL https://fling.alen.is/install.sh | sh
+#
+# Append -s -- X.Y.Z to sh to request a particular release.
 #
 # Fling is not notarised, so a disk image downloaded in a browser is stopped
 # by Gatekeeper ("Apple could not verify..."). Gatekeeper only checks files a
@@ -21,12 +23,18 @@ fail() { printf 'Install failed: %s\n' "$*" >&2; exit 1; }
 main() {
   [ "$(uname -s)" = "Darwin" ] || fail "this installs the Mac app. On Windows and Android, download from https://github.com/$REPO/releases/latest"
 
-  # GitHub redirects /releases/latest to the newest tag, e.g. .../tag/v0.1.0.
-  tag_url=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest") ||
-    fail "could not reach GitHub"
-  tag=${tag_url##*/}
-  version=${tag#v}
-  [ -n "$version" ] && [ "$version" != "latest" ] || fail "could not find the latest release"
+  if [ "$#" -eq 0 ]; then
+    tag_url=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest") ||
+      fail "could not reach GitHub"
+    tag=${tag_url##*/}
+    version=${tag#v}
+  else
+    [ "$#" -eq 1 ] || fail "expected one version"
+    version=$1
+    tag=v$version
+  fi
+  case "$version" in *[!0-9.]*|'') fail "invalid version" ;; esac
+  printf '%s\n' "$version" | grep -Eq '^[0-9]+[.][0-9]+[.][0-9]+$' || fail "expected X.Y.Z"
 
   dmg="${APP}_${version}_universal.dmg"
   work=$(mktemp -d)
