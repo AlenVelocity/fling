@@ -1,45 +1,32 @@
-// The one place the page learns what the current release is called. Change
-// VERSION when a new one is published and every link follows.
-
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 export const REPO = "https://github.com/AlenVelocity/fling";
+export const RELEASE = `${REPO}/releases/tag/v${VERSION}`;
+export const MAC_INSTALL = `curl -fsSL https://fling.alen.is/install.sh | sh -s -- ${VERSION}`;
+const testKey = true;
 
-const file = (name: string) => `${REPO}/releases/download/v${VERSION}/${name}`;
-
-/** Installs the Mac app from Terminal. curl does not mark what it downloads, so Gatekeeper does not stop it. See public/install.sh. */
-export const MAC_INSTALL = "curl -fsSL https://fling.alen.is/install.sh | sh";
-
-type Download = {
-  system: string;
-  needs: string;
-  name: string;
-  href: string;
-  note: string;
-  /** A Terminal command that installs it, shown above the download. */
-  command?: string;
-};
-
-export const DOWNLOADS: readonly Download[] = [
-  {
-    system: "Windows",
-    needs: "Windows 10 or 11",
-    name: `Fling_${VERSION}_x64-setup.exe`,
-    href: file(`Fling_${VERSION}_x64-setup.exe`),
-    note: "Not code-signed, so SmartScreen warns. Choose More info, then Run anyway.",
-  },
-  {
-    system: "Mac",
-    needs: "macOS 11 or later, Apple silicon or Intel",
-    name: `Fling_${VERSION}_universal.dmg`,
-    href: file(`Fling_${VERSION}_universal.dmg`),
-    note: "Paste this into Terminal to install it without the macOS warning. The disk image is not notarised, so macOS refuses it once: open System Settings, Privacy & Security, and choose Open Anyway.",
-    command: MAC_INSTALL,
-  },
-  {
-    system: "Android",
-    needs: "Android 13 or later",
-    name: `Fling_${VERSION}.apk`,
-    href: file(`Fling_${VERSION}.apk`),
-    note: "Open the file on the phone and allow your browser to install apps when Android asks.",
-  },
+function download(system: string, suffix: string, needs: string, note: string) {
+  const name = `Fling_${VERSION}${suffix}`;
+  return { system, needs, name, href: `${REPO}/releases/download/v${VERSION}/${name}`, note };
+}
+export const DOWNLOADS = [
+  download(
+    "Android",
+    testKey ? "_test-key.apk" : ".apk",
+    "Android 13 or later",
+    testKey
+      ? "Signed with a test key. Uninstall your older copy of Fling first, then open the APK on your phone."
+      : "Open the APK on your phone and allow installation when asked.",
+  ),
+  download(
+    "Mac",
+    "_universal.dmg",
+    "macOS 11 or later, Intel or Apple silicon",
+    "Drag Fling to Applications. It isn’t notarised. If macOS stops it, choose Open Anyway under Privacy & Security in System Settings.",
+  ),
+  download(
+    "Windows",
+    "_x64-setup.exe",
+    "Windows 10 or 11, x64",
+    "This build hasn’t been run on Windows yet. It’s unsigned, so expect a SmartScreen warning.",
+  ),
 ];

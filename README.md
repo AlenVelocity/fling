@@ -72,9 +72,9 @@ made the rest of what is in those pictures is on
 
 ## The landing page
 
-[site/](site) is one React page: what Fling does, a card you can throw from a
-drawn phone onto a drawn monitor, and the download links. It still wears the
-look the apps had up to 0.1.
+[site/](site) is one pocket. Flick a print at the page to try the five
+landings, or pull the seam up for the downloads. It uses the desktop app’s
+rope and landing code directly. Only the site needs its packages installed.
 
 ```sh
 cd site
@@ -85,7 +85,10 @@ npm run dev
 `npm run build` leaves static files in `site/dist`. To publish it on Vercel,
 import the repository and set the project's Root Directory to `site`;
 [site/vercel.json](site/vercel.json) says the rest. The version and the download
-links come from [site/src/release.ts](site/src/release.ts).
+links come from [site/src/release.ts](site/src/release.ts). Include files
+outside the Root Directory so Vite can read `pc/src/cloth` and
+`pc/src/landings`. The site passes the displayed version to the Mac installer.
+The command under Get it above still follows the latest full release.
 
 ## What you need to build it
 
