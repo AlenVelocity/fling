@@ -28,8 +28,6 @@ import dev.fling.app.FlingConfig
  */
 class MotionSensors(
     context: Context,
-    /** Smoothed aim, plus how the phone is tilted (each -1 to 1) for the card's lean. */
-    private val onPointing: (aim: Angles, tiltRight: Float, tiltBack: Float) -> Unit,
     onFlick: (strength: Float, aimedAt: Angles?) -> Unit,
     onPull: () -> Unit,
 ) : SensorEventListener {
@@ -104,7 +102,7 @@ class MotionSensors(
         ).joinToString(",")
     }
 
-    /** One of Surface.ROTATION_0, _90, _180, _270. Set by the activity. */
+    /** One of Surface.ROTATION_0, _90, _180, _270. */
     var screenRotation: Int = Surface.ROTATION_0
         set(value) {
             field = value
@@ -118,11 +116,17 @@ class MotionSensors(
     /** The latest smoothed aim, or null before the first reading. */
     val aim: Angles? get() = model.aim
 
+    /** The latest aim as it was measured, or null before the first reading. */
+    val rawAim: Angles? get() = model.rawAim
+
+    /**
+     * Hears every single reading of where the phone points, 200 a second,
+     * with nothing smoothed. Only set while a grab wants them.
+     */
+    var onReading: ((aim: Angles, timeMs: Long) -> Unit)? = null
+
     /** Writes raw readings to a file while FlingConfig.RECORD_TRACE is on. */
     private val recorder: TraceRecorder? = if (FlingConfig.RECORD_TRACE) TraceRecorder(context) else null
-
-    /** When the screen was last told about the aim, so it hears 60 times a second, not 200. */
-    private var lastToldMs = 0L
 
     fun start() {
         // All three run at 200 readings a second. A flick is over in a tenth
@@ -169,11 +173,7 @@ class MotionSensors(
             else -> {
                 recorder?.record('R', event.timestamp, event.values, minOf(4, event.values.size))
                 model.onRotation(event.values, timeMs)
-                val aim = model.aim
-                if (aim != null && timeMs - lastToldMs >= 16) {
-                    lastToldMs = timeMs
-                    onPointing(aim, model.tiltRight, model.tiltBack)
-                }
+                model.rawAim?.let { onReading?.invoke(it, timeMs) }
             }
         }
     }

@@ -40,4 +40,16 @@ export async function fileUrl(path: string): Promise<string> {
   return convertFileSrc(path);
 }
 
+/** Where a page finds a picture the app holds for it (handoff.rs). In the
+ *  demo a picture is an address already. */
+export async function pictureUrl(picture: number | string): Promise<string> {
+  if (typeof picture === "string") return picture;
+  const { convertFileSrc } = await import("@tauri-apps/api/core");
+  return convertFileSrc(String(picture), "fling");
+}
+
+/** On a Mac the overlay is told where the pointer is, because the web view only
+ *  hears of it while it is pressed, and goes by that place ever after. */
+export const toldPointer = inTauri && navigator.userAgent.includes("Macintosh");
+
 export const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");

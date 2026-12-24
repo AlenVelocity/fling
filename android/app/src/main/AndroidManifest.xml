@@ -1,11 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Talk to the PC over Wi-Fi. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- The taps you feel on a throw and on a landing. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- The picker. Each is asked for from a button on its own page, never at
+         launch, and Browse works without any of them. The third is Android
+         14's answer "only these photos". -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <!-- Android hides other apps' files, such as downloads, from every app that
+         does not have this one. Only the picker's Files page uses it. -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+    <!-- A whole folder can take minutes. It goes on when the app is left, with
+         a notification that says how far it is. The second one is asked for
+         when the first large throw is on its way; without it the throw goes on
+         just the same, only out of sight. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- Fling is useless without these two sensors, so say so up front. -->
     <uses-feature android:name="android.hardware.sensor.gyroscope" android:required="true" />
@@ -57,8 +77,16 @@
             </intent-filter>
         </activity>
 
+        <!-- Only there while something large is being sent. Swiping Fling away
+             from the recent apps ends it, and the throw with it. -->
+        <service
+            android:name=".SendService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:stopWithTask="true" />
+
         <!-- Lets other apps read a file pulled from the PC when you tap
-             Share on its card. Only files under cache/pulled are exposed,
+             Share on its card. Only files under files/pulled are exposed,
              and only to the app you pick. -->
         <provider
             android:name="androidx.core.content.FileProvider"

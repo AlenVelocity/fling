@@ -10,5 +10,15 @@
         <item name="android:windowLightNavigationBar">true</item>
         <item name="android:windowSplashScreenBackground">@color/field</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <!-- Not to be turned dark by the phone either. -->
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+
+    <!-- Only for the splash, once the dark was chosen: see MainActivity. -->
+    <style name="Theme.Fling.Dark">
+        <item name="android:windowBackground">@color/field_dark</item>
+        <item name="android:windowSplashScreenBackground">@color/field_dark</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
     </style>
 </resources>

@@ -1,22 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- One-colour version for Android's themed icons. -->
+<!-- One-colour version for Android's themed icons: the same drawing, which has
+     only one ink to begin with. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <group
-        android:scaleX="0.125"
-        android:scaleY="0.125"
-        android:translateX="22"
-        android:translateY="22">
-        <group
-            android:pivotX="256"
-            android:pivotY="256"
-            android:rotation="14">
-            <path
-                android:fillColor="#000000"
-                android:pathData="M202,124 h108 a40,40 0 0 1 40,40 v184 a40,40 0 0 1 -40,40 h-108 a40,40 0 0 1 -40,-40 v-184 a40,40 0 0 1 40,-40 z" />
-        </group>
+        android:scaleX="0.0703125"
+        android:scaleY="0.0703125"
+        android:translateX="18"
+        android:translateY="18">
+        <path
+            android:fillColor="#000000"
+            android:pathData="M230 816C230 384 386 188 1290 166V318C713 335 509 437 454 540H712V680H412V816Z" />
     </group>
 </vector>

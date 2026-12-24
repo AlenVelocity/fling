@@ -10,10 +10,11 @@ use std::sync::mpsc;
 
 use tokio::sync::oneshot;
 use windows::core::{Interface, BOOL};
+use windows::Wdk::System::SystemServices::RtlGetVersion;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
-use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
+use windows::Win32::Graphics::Dwm::{DwmFlush, DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows::Win32::Graphics::Gdi::{
-    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, GetMonitorInfoW,
+    BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GdiFlush, GetDC, GetMonitorInfoW,
     MonitorFromWindow, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, MONITORINFO,
     MONITOR_DEFAULTTONEAREST, SRCCOPY,
 };
@@ -21,6 +22,7 @@ use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, IServiceProvider, CLSCTX_ALL, COINIT_MULTITHREADED,
 };
 use windows::Win32::System::DataExchange::GetClipboardSequenceNumber;
+use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
@@ -34,12 +36,13 @@ use windows::Win32::UI::Shell::{
     SID_STopLevelBrowser, ShellWindows, CSIDL_DESKTOP, SWC_DESKTOP, SWFO_NEEDDISPATCH,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetSystemMetrics, GetWindowLongW, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
-    IsWindowVisible, IsZoomed, GWL_EXSTYLE, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
-    SM_YVIRTUALSCREEN, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+    EnumWindows, GetClassNameW, GetLayeredWindowAttributes, GetSystemMetrics, GetWindowLongW, GetWindowTextW,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, SetWindowDisplayAffinity, GWL_EXSTYLE,
+    LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+    SM_YVIRTUALSCREEN, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WS_EX_LAYERED, WS_EX_TRANSPARENT,
 };
 
-use super::{encode_png, short, PxRect, Target, What};
+use super::{encode_png, file_shown_as, nearest, short, Care, Look, PxRect, Seen, Target, What};
 use crate::clipboard::single_url;
 
 /// How long one question to another app may take before it is abandoned.
@@ -52,7 +55,7 @@ const MAX_CLIMB: usize = 7;
 const MAX_SELECTION_CHARS: i32 = 1_000_000;
 
 enum Job {
-    At { x: i32, y: i32, screen: PxRect, reply: oneshot::Sender<Target> },
+    At { x: i32, y: i32, screen: PxRect, care: Care, reply: oneshot::Sender<Target> },
     Selection { reply: oneshot::Sender<Option<String>> },
     FilePath { window: isize, name: String, reply: oneshot::Sender<Option<PathBuf>> },
 }
@@ -74,9 +77,9 @@ impl Prober {
 
     /// What a grab at this point would take. `screen` is the monitor the
     /// point is on, used when there is no window under it.
-    pub async fn at(&self, x: i32, y: i32, screen: PxRect) -> Option<Target> {
+    pub async fn at(&self, x: i32, y: i32, screen: PxRect, care: Care) -> Option<Target> {
         let (reply, answer) = oneshot::channel();
-        self.jobs.send(Job::At { x, y, screen, reply }).ok()?;
+        self.jobs.send(Job::At { x, y, screen, care, reply }).ok()?;
         answer.await.ok()
     }
 
@@ -124,8 +127,8 @@ fn run(inbox: mpsc::Receiver<Job>) {
 
     for job in inbox {
         match job {
-            Job::At { x, y, screen, reply } => {
-                let _ = reply.send(target_at(uia.as_ref(), x, y, screen));
+            Job::At { x, y, screen, care, reply } => {
+                let _ = reply.send(target_at(uia.as_ref(), x, y, screen, care));
             }
             Job::Selection { reply } => {
                 let _ = reply.send(uia.as_ref().and_then(selected_text));
@@ -139,18 +142,25 @@ fn run(inbox: mpsc::Receiver<Job>) {
 
 // ----- what is at a point ----------------------------------------------------
 
-fn target_at(uia: Option<&Uia>, x: i32, y: i32, screen: PxRect) -> Target {
-    let Some(window) = top_window_at(x, y) else {
-        // Bare desktop. An icon there is still a file.
-        if let Some(found) = uia.and_then(|u| specific_at(u, x, y, None, screen)) {
-            return found;
-        }
-        return Target { what: What::Screen, rect: screen, label: "This screen".into() };
+fn target_at(uia: Option<&Uia>, x: i32, y: i32, screen: PxRect, care: Care) -> Target {
+    // On bare desktop there is no window, and an icon there is still a file.
+    let window = top_window_at(x, y);
+    let exactly = |px: i32, py: i32| {
+        // Beside the marker another window may be in front of this one.
+        let same = (px, py) == (x, y) || top_window_at(px, py).map(|w| w.hwnd) == window.as_ref().map(|w| w.hwnd);
+        uia.filter(|_| same).and_then(|u| specific_at(u, px, py, window.as_ref(), screen))
     };
-
-    if let Some(found) = uia.and_then(|u| specific_at(u, x, y, Some(&window), screen)) {
+    let found = match care {
+        Care::Window => None,
+        Care::Point => exactly(x, y),
+        Care::Around(reach) => exactly(x, y).or_else(|| nearest(x, y, reach, exactly)),
+    };
+    if let Some(found) = found {
         return found;
     }
+    let Some(window) = window else {
+        return Target { what: What::Screen, rect: screen, label: "This screen".into() };
+    };
     let label = if window.title.trim().is_empty() { "Window".to_string() } else { short(&window.title, 60) };
     Target { what: What::Window, rect: window.rect, label }
 }
@@ -270,23 +280,12 @@ fn top_window_at(x: i32, y: i32) -> Option<TopWindow> {
         // that covers the point is the one the person sees there.
         let search = unsafe { &mut *(lparam.0 as *mut Search) };
         unsafe {
-            if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+            if !can_be_seen(hwnd) {
                 return BOOL(1);
             }
             let mut pid = 0u32;
             GetWindowThreadProcessId(hwnd, Some(&mut pid));
             if pid == search.own_pid {
-                return BOOL(1);
-            }
-            // Windows that let clicks through are overlays, like Fling's own.
-            let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
-            if style & WS_EX_TRANSPARENT.0 != 0 && style & WS_EX_LAYERED.0 != 0 {
-                return BOOL(1);
-            }
-            // "Cloaked" windows are on another virtual desktop or suspended.
-            let mut cloaked = 0u32;
-            let _ = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut _, 4);
-            if cloaked != 0 {
                 return BOOL(1);
             }
             let Some(rect) = window_rect(hwnd) else {
@@ -318,6 +317,30 @@ fn top_window_at(x: i32, y: i32) -> Option<TopWindow> {
     // EnumWindows reports "failure" when the callback stops it early.
     let _ = unsafe { EnumWindows(Some(visit), LPARAM(&mut search as *mut Search as isize)) };
     search.found
+}
+
+/// Whether it is a window as people mean the word, and on the screen.
+fn can_be_seen(hwnd: HWND) -> bool {
+    unsafe {
+        if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+            return false;
+        }
+        // Windows that let clicks through are overlays, like Fling's own.
+        let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        if style & WS_EX_TRANSPARENT.0 != 0 && style & WS_EX_LAYERED.0 != 0 {
+            return false;
+        }
+        // Some keep a window as large as the screen up and make it see-through.
+        let (mut alpha, mut flags) = (255u8, LAYERED_WINDOW_ATTRIBUTES_FLAGS(0));
+        let _ = GetLayeredWindowAttributes(hwnd, None, Some(&mut alpha), Some(&mut flags));
+        if flags.contains(LWA_ALPHA) && alpha == 0 {
+            return false;
+        }
+        // "Cloaked" windows are on another virtual desktop or suspended.
+        let mut cloaked = 0u32;
+        let _ = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut _, 4);
+        cloaked == 0
+    }
 }
 
 fn class_name(hwnd: HWND) -> String {
@@ -393,19 +416,15 @@ pub fn clipboard_sequence() -> u32 {
 /// Explorer shows a name; the folder it is showing comes from the shell.
 /// `window` is 0 for an icon on the desktop.
 fn explorer_path(window: isize, shown_name: &str) -> Option<PathBuf> {
-    let folders = unsafe { explorer_folders(window) };
-    // The folder of the tab in front comes first.
-    folders.iter().find_map(|folder| file_named(folder, shown_name))
+    file_shown_as(&unsafe { explorer_folder(window) }?, shown_name)
 }
 
-/// The folders open in one Explorer window (one per tab), visible tab first.
-unsafe fn explorer_folders(window: isize) -> Vec<PathBuf> {
+/// The folder an Explorer window shows. Each tab has one, and a file of the same
+/// name in a tab that is behind is not the one that was pointed at.
+unsafe fn explorer_folder(window: isize) -> Option<PathBuf> {
     let mut front = Vec::new();
-    let mut behind = Vec::new();
     unsafe {
-        let Ok(shell) = CoCreateInstance::<_, IShellWindows>(&ShellWindows, None, CLSCTX_ALL) else {
-            return front;
-        };
+        let shell = CoCreateInstance::<_, IShellWindows>(&ShellWindows, None, CLSCTX_ALL).ok()?;
 
         let mut browsers: Vec<windows::Win32::System::Com::IDispatch> = Vec::new();
         if window == 0 {
@@ -429,12 +448,13 @@ unsafe fn explorer_folders(window: isize) -> Vec<PathBuf> {
             }
         }
 
+        let only = browsers.len() == 1;
         for browser in browsers {
             let found: windows::core::Result<(PathBuf, bool)> = (|| {
                 let services: IServiceProvider = browser.cast()?;
                 let shell_browser: IShellBrowser = services.QueryService(&SID_STopLevelBrowser)?;
                 let view = shell_browser.QueryActiveShellView()?;
-                let visible = view.GetWindow().is_ok_and(|hwnd| IsWindowVisible(hwnd).as_bool());
+                let visible = only || view.GetWindow().is_ok_and(|hwnd| IsWindowVisible(hwnd).as_bool());
                 let folder: IPersistFolder2 = view.cast::<IFolderView>()?.GetFolder()?;
                 let id_list = folder.GetCurFolder()?;
                 let mut path = [0u16; 260];
@@ -447,31 +467,12 @@ unsafe fn explorer_folders(window: isize) -> Vec<PathBuf> {
                 let length = path.iter().position(|c| *c == 0).unwrap_or(path.len());
                 Ok((PathBuf::from(String::from_utf16_lossy(&path[..length])), visible))
             })();
-            match found {
-                Ok((path, true)) => front.push(path),
-                Ok((path, false)) => behind.push(path),
-                Err(_) => {}
+            if let Ok((path, true)) = found {
+                front.push(path);
             }
         }
     }
-    front.extend(behind);
-    front
-}
-
-/// The file in `folder` that Explorer would show as `shown_name`. Explorer
-/// usually hides extensions, so "report" has to find "report.pdf".
-fn file_named(folder: &std::path::Path, shown_name: &str) -> Option<PathBuf> {
-    let exact = folder.join(shown_name);
-    if exact.is_file() {
-        return Some(exact);
-    }
-    let mut by_stem: Vec<PathBuf> = std::fs::read_dir(folder)
-        .ok()?
-        .filter_map(|entry| entry.ok().map(|e| e.path()))
-        .filter(|path| path.is_file() && path.file_stem().is_some_and(|stem| stem.to_string_lossy() == shown_name))
-        .collect();
-    by_stem.sort();
-    by_stem.into_iter().next()
+    if front.len() == 1 { front.pop() } else { None }
 }
 
 // ----- screenshots -----------------------------------------------------------
@@ -495,72 +496,171 @@ pub fn virtual_screen() -> PxRect {
 /// factor is not needed here; macOS needs it.
 pub fn capture(rect: PxRect, _scale: f64) -> Option<Vec<u8>> {
     let rect = rect.intersect(&virtual_screen())?;
-    let (width, height) = (rect.width(), rect.height());
-    let mut pixels = vec![0u8; width as usize * height as usize * 4];
-
-    let copied = unsafe {
-        let screen = GetDC(None);
-        let memory = CreateCompatibleDC(Some(screen));
-        let bitmap = CreateCompatibleBitmap(screen, width, height);
-        let before = SelectObject(memory, bitmap.into());
-
-        let blitted = BitBlt(memory, 0, 0, width, height, Some(screen), rect.left, rect.top, SRCCOPY).is_ok();
-
-        // A negative height asks for rows from the top down.
-        let mut info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: width,
-                biHeight: -height,
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        // The bitmap must not be selected into a DC while its bits are read.
-        SelectObject(memory, before);
-        let rows = GetDIBits(memory, bitmap, 0, height as u32, Some(pixels.as_mut_ptr() as *mut _), &mut info, DIB_RGB_COLORS);
-
-        let _ = DeleteObject(bitmap.into());
-        let _ = DeleteDC(memory);
-        ReleaseDC(None, screen);
-        blitted && rows == height
-    };
-    if !copied {
-        return None;
-    }
-
+    let mut pixels = copy_screen(rect)?;
     // Windows hands back blue, green, red and an unused byte.
     for pixel in pixels.chunks_exact_mut(4) {
         pixel.swap(0, 2);
         pixel[3] = 255;
     }
-    encode_png(width as u32, height as u32, pixels)
+    encode_png(rect.width() as u32, rect.height() as u32, pixels)
+}
+
+/// The pixels of a part of the screen, four bytes to each: blue, green, red and
+/// one unused, row by row from the top.
+fn copy_screen(rect: PxRect) -> Option<Vec<u8>> {
+    let (width, height) = (rect.width(), rect.height());
+    // A negative height asks for rows from the top down.
+    let info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: width,
+            biHeight: -height,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    unsafe {
+        let screen = GetDC(None);
+        let memory = CreateCompatibleDC(Some(screen));
+        // A bitmap whose bits can be read where they are, so that a whole monitor
+        // is only copied once more.
+        let mut bits = std::ptr::null_mut();
+        let pixels = match CreateDIBSection(Some(screen), &info, DIB_RGB_COLORS, &mut bits, None, 0) {
+            Ok(bitmap) => {
+                let before = SelectObject(memory, bitmap.into());
+                let copied = BitBlt(memory, 0, 0, width, height, Some(screen), rect.left, rect.top, SRCCOPY).is_ok();
+                // The copy may still be waiting in line.
+                let _ = GdiFlush();
+                let pixels = (copied && !bits.is_null())
+                    .then(|| std::slice::from_raw_parts(bits as *const u8, width as usize * height as usize * 4).to_vec());
+                SelectObject(memory, before);
+                let _ = DeleteObject(bitmap.into());
+                pixels
+            }
+            Err(e) => {
+                eprintln!("[fling] no picture of the screen: {e}");
+                None
+            }
+        };
+        let _ = DeleteDC(memory);
+        ReleaseDC(None, screen);
+        pixels
+    }
+}
+
+// ----- a whole monitor, for a landing ----------------------------------------
+
+/// Windows lets every app see the screen.
+pub fn can_see() -> bool {
+    true
+}
+
+/// Whether Fling may look inside other apps. On Windows any app may.
+pub fn can_reach() -> bool {
+    true
+}
+
+/// What is on a monitor, without Fling's overlay. Blocks; call it off the async
+/// threads.
+pub fn see(look: Look) -> Option<Seen> {
+    let screen = look.screen.intersect(&virtual_screen())?;
+    if screen != look.screen {
+        return None; // the monitors have just changed
+    }
+    let overlay = HWND(look.overlay as *mut _);
+    let round = if build() >= WINDOWS_11 { 8.0 } else { 0.0 };
+    let windows = windows_on(screen, overlay);
+    // The overlay is see-through, so with nothing on it there is nothing to leave
+    // out, and that is so for the first of several throws.
+    let left_out = if look.busy { Some(LeftOut::from_pictures(overlay)?) } else { None };
+    let pixels = copy_screen(screen);
+    drop(left_out);
+
+    let (width, height) = (screen.width() as usize, screen.height() as usize);
+    let most = (width.min(look.most.0 as usize), height.min(look.most.1 as usize));
+    let pixels = pixels.map(|p| if most == (width, height) { p } else { crate::still::shrink(&p, (width, height), most) })?;
+    Some(Seen { width: most.0 as u32, height: most.1 as u32, pixels, windows, round })
+}
+
+/// While this is around a window is on the screen but on no picture of it. Not
+/// for longer than it takes: a person who records their screen would otherwise
+/// record it without anything Fling does.
+struct LeftOut(HWND);
+
+impl LeftOut {
+    fn from_pictures(window: HWND) -> Option<LeftOut> {
+        // Before that the window would be on the picture as a black shape.
+        if build() < WINDOWS_10_2004 {
+            return None;
+        }
+        if let Err(e) = unsafe { SetWindowDisplayAffinity(window, WDA_EXCLUDEFROMCAPTURE) } {
+            eprintln!("[fling] the overlay cannot be left out of a picture: {e}");
+            return None;
+        }
+        let left_out = LeftOut(window);
+        // It is true from the next picture on that the system puts together. The
+        // first may have been begun already.
+        for _ in 0..2 {
+            unsafe { DwmFlush() }.ok()?;
+        }
+        Some(left_out)
+    }
+}
+
+impl Drop for LeftOut {
+    fn drop(&mut self) {
+        let _ = unsafe { SetWindowDisplayAffinity(self.0, WDA_NONE) };
+    }
+}
+
+/// The first versions of Windows that leave a window out of a picture, and that
+/// round the corners of windows.
+const WINDOWS_10_2004: u32 = 19041;
+const WINDOWS_11: u32 = 22000;
+
+/// Which Windows this is. The usual question is answered with Windows 8 for any
+/// program that does not say it knows a later one.
+fn build() -> u32 {
+    let mut version = OSVERSIONINFOW { dwOSVersionInfoSize: size_of::<OSVERSIONINFOW>() as u32, ..Default::default() };
+    let _ = unsafe { RtlGetVersion(&mut version) };
+    version.dwBuildNumber
+}
+
+/// The windows on a monitor, the front one first. The taskbar is not one: it is
+/// part of what they lie on.
+fn windows_on(screen: PxRect, overlay: HWND) -> Vec<PxRect> {
+    struct Found {
+        screen: PxRect,
+        overlay: HWND,
+        windows: Vec<PxRect>,
+    }
+
+    unsafe extern "system" fn visit(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let found = unsafe { &mut *(lparam.0 as *mut Found) };
+        if hwnd == found.overlay || !can_be_seen(hwnd) {
+            return BOOL(1);
+        }
+        match class_name(hwnd).as_str() {
+            // The desktop itself. Everything else is behind it.
+            "Progman" | "WorkerW" => return BOOL(0),
+            "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" => return BOOL(1),
+            _ => {}
+        }
+        if let Some(rect) = window_rect(hwnd).filter(|r| r.intersect(&found.screen).is_some()) {
+            found.windows.push(rect);
+        }
+        BOOL(1)
+    }
+
+    let mut found = Found { screen, overlay, windows: Vec::new() };
+    // EnumWindows reports "failure" when the callback stops it early.
+    let _ = unsafe { EnumWindows(Some(visit), LPARAM(&mut found as *mut Found as isize)) };
+    found.windows
 }
 
 fn from_win(r: RECT) -> PxRect {
     PxRect { left: r.left, top: r.top, right: r.right, bottom: r.bottom }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn finds_a_file_by_the_name_explorer_shows() {
-        let dir = std::env::temp_dir().join(format!("fling-grab-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("report.pdf"), b"x").unwrap();
-        std::fs::write(dir.join("notes"), b"x").unwrap();
-        std::fs::create_dir_all(dir.join("folder")).unwrap();
-
-        assert_eq!(file_named(&dir, "report.pdf"), Some(dir.join("report.pdf")));
-        assert_eq!(file_named(&dir, "report"), Some(dir.join("report.pdf")));
-        assert_eq!(file_named(&dir, "notes"), Some(dir.join("notes")));
-        assert_eq!(file_named(&dir, "folder"), None);
-        assert_eq!(file_named(&dir, "missing"), None);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 }

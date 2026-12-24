@@ -8,8 +8,11 @@ package dev.fling.app
  *     gradlew installDebug
  *
  * To see what your own movements measure, set [SHOW_TUNING_READOUT] to true.
- * The app then shows, under the card, how fast the phone moved toward the
- * screen and back and how hard it was pushed, and what the detector decided.
+ * Each movement is then a line in the log: how fast the phone moved toward
+ * the screen and back, how hard it was pushed, and what the detector decided.
+ * Read along with
+ *
+ *     adb logcat -s Fling
  *
  * Units: acceleration in m/s² (gravity is 9.8), speed in m/s, turning in
  * radians per second (1 rad/s is 57 degrees a second), time in milliseconds
@@ -192,36 +195,57 @@ object FlingConfig {
     // ---- Grab: hold the button, point, let go --------------------------------
 
     /**
-     * While Grab is held the marker is steadied more than the throw marker
-     * is, because it has to rest on something as small as a link. This is
-     * the time constant in seconds: longer is steadier but trails your hand.
+     * How much the marker is steadied while the phone hardly turns, in
+     * hertz: whatever is quicker than this is taken for trembling. Lower is
+     * steadier and trails your hand more. In a quick turn it steadies much
+     * less by itself.
      */
-    const val GRAB_SMOOTHING_SECONDS = 0.12f
+    const val GRAB_STEADY_HERTZ = 1.8f
+
+    /**
+     * How far the marker moves for a slow, careful turn, as a part of how
+     * far it moves for a quick one. Lower makes small things easier to hit
+     * and takes more turning.
+     */
+    const val GRAB_SLOW_GAIN = 0.4f
+
+    /**
+     * Swinging the phone this many degrees past the edge of the screens
+     * calls the grab off. Pushing slowly against an edge does not.
+     */
+    const val GRAB_AWAY_DEGREES = 11f
+
+    /** How often the marker's place is sent to the PC during a grab. */
+    const val GRAB_UPDATES_PER_SECOND = 60
 
     /**
      * Letting go of the button nudges the phone. The grab is taken from
      * where the marker was this long before the thumb lifted.
      */
-    const val GRAB_RELEASE_LOOKBACK_MS = 110L
+    const val GRAB_RELEASE_LOOKBACK_MS = 70L
 
     /**
-     * Sliding the thumb this far (in dp, about 1/160 inch each) from where
-     * it pressed starts drawing a box.
+     * Sliding the thumb this far (in dp, about 1/160 inch each) in one go
+     * starts drawing a box. A thumb that creeps along while the wrist turns
+     * does not.
      */
-    const val GRAB_BOX_START_DP = 14f
+    const val GRAB_BOX_START_DP = 22f
 
     /**
-     * How many PC pixels the box grows, or the marker moves, for each dp
-     * the thumb slides. Higher reaches further but is harder to place.
+     * How many PC pixels the box grows for each dp the thumb slides. Higher
+     * reaches further but is harder to place. With motion off the marker
+     * itself moves about this far, less when the thumb is slow and more when
+     * it is quick.
      */
     const val GRAB_PIXELS_PER_DP = 6f
 
     // ---- Tuning aids -----------------------------------------------------------
 
     /**
-     * Show live measurements under the card: the top speed toward the screen
-     * and toward you, how much of each came as a burst, and what the
-     * detector decided. Turn it on when a gesture stops behaving.
+     * Write measurements of each movement to the log (`adb logcat -s Fling`):
+     * the top speed toward the screen and toward you, how much of each came
+     * as a burst, and what the detector decided. Turn it on when a gesture
+     * stops behaving.
      */
     const val SHOW_TUNING_READOUT = false
 

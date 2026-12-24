@@ -1,11 +1,15 @@
 //! Who is allowed to connect: the paired-device file, codes, tokens, proofs.
 
+use std::collections::HashMap;
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
+
+use crate::storage;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PairedDevice {
@@ -29,29 +33,33 @@ impl PairStore {
     /// Reads the file, or starts a new store with a fresh `server_id`.
     pub fn load(dir: &Path) -> Self {
         let path = dir.join("paired.json");
-        let mut store: PairStore = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default();
+        let read = match std::fs::read_to_string(&path) {
+            Ok(text) => serde_json::from_str(&text).map_err(std::io::Error::from),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(PairStore::default()),
+            Err(e) => Err(e),
+        };
+        let mut store = read.unwrap_or_else(|e| {
+            // Every phone has to pair again. What it was stays, for whoever wants to
+            // know why.
+            eprintln!("[fling] could not read {}: {e}", path.display());
+            let _ = std::fs::rename(&path, dir.join("paired-broken.json"));
+            PairStore::default()
+        });
         store.path = path;
         if store.server_id.is_empty() {
             store.server_id = random_hex(4);
-            store.save();
+            store.save_or_say();
         }
         store
     }
 
-    fn save(&self) {
-        if let Some(parent) = self.path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        match serde_json::to_string_pretty(self) {
-            Ok(text) => {
-                if let Err(e) = std::fs::write(&self.path, text) {
-                    eprintln!("[fling] could not save {}: {e}", self.path.display());
-                }
-            }
-            Err(e) => eprintln!("[fling] could not serialise paired devices: {e}"),
+    fn save(&self) -> std::io::Result<()> {
+        storage::replace(&self.path, &serde_json::to_string_pretty(self)?)
+    }
+
+    fn save_or_say(&self) {
+        if let Err(e) = self.save() {
+            eprintln!("[fling] could not save {}: {e}", self.path.display());
         }
     }
 
@@ -60,8 +68,10 @@ impl PairStore {
     }
 
     /// Stores a device under a new token, replacing an older pairing of the
-    /// same device.
-    pub fn add(&mut self, id: &str, name: &str) -> PairedDevice {
+    /// same device. One that cannot be saved is not paired: it would be gone after the
+    /// next start.
+    pub fn add(&mut self, id: &str, name: &str) -> std::io::Result<PairedDevice> {
+        let before = self.devices.clone();
         self.devices.retain(|d| d.id != id);
         let device = PairedDevice {
             id: id.to_string(),
@@ -73,18 +83,42 @@ impl PairStore {
                 .unwrap_or(0),
         };
         self.devices.push(device.clone());
-        self.save();
-        device
+        self.save().inspect_err(|_| self.devices = before)?;
+        Ok(device)
     }
 
-    pub fn forget(&mut self, id: &str) -> bool {
-        let before = self.devices.len();
+    /// A phone whose token could not be taken out of the file is not forgotten: it
+    /// would be back after the next start. So it stays on the list then.
+    pub fn forget(&mut self, id: &str) -> std::io::Result<()> {
+        let before = self.devices.clone();
         self.devices.retain(|d| d.id != id);
-        let changed = self.devices.len() != before;
-        if changed {
-            self.save();
+        if self.devices.len() == before.len() {
+            return Ok(());
         }
-        changed
+        self.save().inspect_err(|_| self.devices = before)
+    }
+}
+
+/// How often anybody has asked for a code. Every time the window comes up, so one
+/// that asks over and over is not listened to for a while.
+#[derive(Debug, Default)]
+pub struct Knocks(HashMap<IpAddr, Vec<Instant>>);
+
+impl Knocks {
+    const MOST: usize = 10;
+    const WITHIN: Duration = Duration::from_secs(60);
+
+    pub fn hear(&mut self, who: IpAddr, now: Instant) -> bool {
+        self.0.retain(|_, times| {
+            times.retain(|at| now.duration_since(*at) < Self::WITHIN);
+            !times.is_empty()
+        });
+        let times = self.0.entry(who).or_default();
+        if times.len() >= Self::MOST {
+            return false;
+        }
+        times.push(now);
+        true
     }
 }
 
@@ -177,7 +211,7 @@ mod tests {
         let mut store = PairStore::load(&dir);
         let id = store.server_id.clone();
         assert_eq!(id.len(), 8);
-        let device = store.add("phone-1", "Fold");
+        let device = store.add("phone-1", "Fold").unwrap();
         assert_eq!(device.token.len(), 64);
 
         let again = PairStore::load(&dir);
@@ -185,8 +219,44 @@ mod tests {
         assert_eq!(again.find("phone-1").unwrap().token, device.token);
 
         let mut again = again;
-        assert!(again.forget("phone-1"));
+        again.forget("phone-1").unwrap();
         assert!(PairStore::load(&dir).find("phone-1").is_none());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_broken_store_is_set_aside() {
+        let dir = std::env::temp_dir().join(format!("fling-pair-{:08x}", rand::random::<u32>()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("paired.json"), "{\"server_id\": \"ab").unwrap();
+        let store = PairStore::load(&dir);
+        assert!(store.devices.is_empty() && store.server_id.len() == 8);
+        assert_eq!(std::fs::read_to_string(dir.join("paired-broken.json")).unwrap(), "{\"server_id\": \"ab");
+        assert_eq!(PairStore::load(&dir).server_id, store.server_id);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn what_cannot_be_saved_does_not_count() {
+        let dir = std::env::temp_dir().join(format!("fling-pair-{:08x}", rand::random::<u32>()));
+        let mut store = PairStore::load(&dir);
+        let token = store.add("phone-1", "Fold").unwrap().token;
+        // A folder where the new file would go.
+        std::fs::create_dir(dir.join("paired.new")).unwrap();
+        assert!(store.forget("phone-1").is_err());
+        assert!(store.add("phone-1", "Fold").is_err() && store.add("phone-2", "Pixel").is_err());
+        assert_eq!(store.find("phone-1").unwrap().token, token);
+        assert!(store.find("phone-2").is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn somebody_who_keeps_asking_is_not_heard_for_a_while() {
+        let (one, other) = (IpAddr::from([10, 0, 0, 1]), IpAddr::from([10, 0, 0, 2]));
+        let (mut knocks, now) = (Knocks::default(), Instant::now());
+        assert!((0..10).all(|_| knocks.hear(one, now)));
+        assert!(!knocks.hear(one, now + Duration::from_secs(59)));
+        assert!(knocks.hear(other, now));
+        assert!(knocks.hear(one, now + Duration::from_secs(60)));
     }
 }

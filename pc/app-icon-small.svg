@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- The same F for 16 to 24 pixels: a little lighter, and more open. -->
+  <defs>
+    <clipPath id="tile"><rect width="1024" height="1024" rx="232"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <path d="M0 0H1024V1024H0Z" fill="#FFD21F"/>
+    <path d="M216 836C216 336 356 164 1290 146V294C632 311 464 413 420 544H728V684H392V836Z" fill="#1A1209"/>
+  </g>
+</svg>

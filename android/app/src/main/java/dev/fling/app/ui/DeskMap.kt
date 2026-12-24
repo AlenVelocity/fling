@@ -1,73 +1,9 @@
 package dev.fling.app.ui
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Canvas
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.unit.dp
 import dev.fling.app.motion.DeskPoint
 import dev.fling.app.net.PcDisplay
 import kotlin.math.min
-
-/**
- * A small drawing of the PC's monitors, laid out as they really are.
- *
- * It is used twice: in the calibration screen, where [highlight] fills in
- * the monitor to point at, and in the bar at the bottom, where a dot shows
- * where the phone is aiming right now.
- */
-@Composable
-fun DeskMap(
-    displays: List<PcDisplay>,
-    modifier: Modifier = Modifier,
-    /** Index of the display to draw filled in, or null. */
-    highlight: Int? = null,
-    aim: DeskPoint? = null,
-    color: Color = colors.ink,
-    strokeWidth: Float = 2f,
-) {
-    // The fill fades between monitors when calibration moves to the next one.
-    val fills = displays.indices.map { index ->
-        val shown by animateFloatAsState(if (index == highlight) 1f else 0f, spring(stiffness = 500f), label = "fill")
-        shown
-    }
-
-    Canvas(modifier) {
-        if (displays.isEmpty()) return@Canvas
-
-        val pad = strokeWidth.dp.toPx()
-        val fit = DeskFit(displays, size.width, size.height, pad)
-        val factor = fit.factor
-        fun place(x: Float, y: Float) = fit.place(x, y)
-
-        // A hair of space between neighbours so they read as separate screens.
-        val gap = 1.5.dp.toPx()
-        val corner = CornerRadius(min(4.dp.toPx(), size.height * 0.12f))
-
-        displays.forEachIndexed { index, d ->
-            val origin = place(d.x.toFloat(), d.y.toFloat()) + Offset(gap / 2, gap / 2)
-            val box = Size(d.width * factor - gap, d.height * factor - gap)
-            if (fills[index] > 0f) {
-                drawRoundRect(color.copy(alpha = fills[index]), origin, box, corner)
-            }
-            drawRoundRect(color, origin, box, corner, style = Stroke(strokeWidth.dp.toPx()))
-        }
-
-        if (aim != null) {
-            // Keep the dot inside the drawing even when aiming off the desk.
-            val at = place(aim.x, aim.y)
-            val dot = Offset(at.x.coerceIn(pad, size.width - pad), at.y.coerceIn(pad, size.height - pad))
-            drawCircle(color, radius = 3.5.dp.toPx(), center = dot)
-        }
-    }
-}
 
 /**
  * How the desk is fitted into a drawing: scaled to fit, centred, with

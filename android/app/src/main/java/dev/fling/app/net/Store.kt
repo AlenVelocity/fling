@@ -1,6 +1,10 @@
 package dev.fling.app.net
 
 import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -10,8 +14,8 @@ import java.util.UUID
  * token for each computer it has paired with (PROTOCOL.md section 3), where
  * each of those computers was last reached, and how to aim at them.
  */
-class Store(context: Context) {
-    private val prefs = context.getSharedPreferences("fling", Context.MODE_PRIVATE)
+class Store(private val prefs: SharedPreferences) {
+    constructor(context: Context) : this(context.getSharedPreferences("fling", Context.MODE_PRIVATE))
 
     /** A random id made on first launch. It is how a computer recognises this phone. */
     val deviceId: String
@@ -22,14 +26,22 @@ class Store(context: Context) {
             return fresh
         }
 
-    fun tokenFor(pcId: String): String? = prefs.getString("token_$pcId", null)
+    /** Goes up with every token kept or forgotten. What is drawn from [tokenFor] is drawn again then. */
+    private var tokens by mutableIntStateOf(0)
+
+    fun tokenFor(pcId: String): String? {
+        tokens
+        return prefs.getString("token_$pcId", null)
+    }
 
     fun saveToken(pcId: String, token: String) {
         prefs.edit().putString("token_$pcId", token).apply()
+        tokens++
     }
 
     fun forgetToken(pcId: String) {
         prefs.edit().remove("token_$pcId").apply()
+        tokens++
     }
 
     /**
@@ -40,6 +52,16 @@ class Store(context: Context) {
         get() = prefs.getBoolean("motion_gestures", true)
         set(value) {
             prefs.edit().putBoolean("motion_gestures", value).apply()
+        }
+
+    /**
+     * Fling is yellow for everybody who has not asked for the dark, whatever
+     * the phone itself is set to.
+     */
+    var dark: Boolean
+        get() = prefs.getBoolean("dark", false)
+        set(value) {
+            prefs.edit().putBoolean("dark", value).apply()
         }
 
     /**
@@ -80,6 +102,15 @@ class Store(context: Context) {
             saved.put(JSONObject().put("id", pc.id).put("name", pc.name).put("host", pc.hosts.first()).put("port", pc.port))
         }
         prefs.edit().putString("known_pcs", saved.toString()).apply()
+    }
+
+    /** Forgets the computer [id]: its token and where it was. */
+    fun forgetPc(id: String) {
+        val left = knownPcs().filter { it.id != id }
+        prefs.edit().remove("known_pcs").apply()
+        for (pc in left) rememberPc(pc.id, pc.name, pc.hosts.first(), pc.port)
+        forgetToken(id)
+        if (lastTarget == id) lastTarget = null
     }
 
     /** The computer things were last sent to, so the app opens aimed at it. */

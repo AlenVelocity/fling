@@ -1,504 +1,224 @@
 package dev.fling.app.ui
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.togetherWith
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import dev.fling.app.Computer
-import dev.fling.app.FlingConfig
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import dev.fling.app.FlingViewModel
-import dev.fling.app.Held
-import dev.fling.app.net.LinkState
+import dev.fling.app.library.PhonePlaces
+import dev.fling.app.sending
+import dev.fling.app.ui.browse.Library
+import dev.fling.app.ui.browse.LibraryFoot
+import dev.fling.app.ui.browse.rememberLibraryState
+import dev.fling.app.ui.home.GrabPage
+import dev.fling.app.ui.home.Header
+import dev.fling.app.ui.home.Home
+import dev.fling.app.ui.home.HomeFront
+import dev.fling.app.ui.home.Marks
+import dev.fling.app.ui.home.Plan
+import dev.fling.app.ui.home.Prints
+import dev.fling.app.ui.line.LineColours
+import dev.fling.app.ui.line.LineSurface
+import dev.fling.app.ui.line.rememberLine
+import dev.fling.app.ui.line.smooth
+import dev.fling.app.ui.line.touchesLine
+import dev.fling.app.ui.page.Page
+import dev.fling.app.ui.page.PageContent
+import kotlin.math.min
 
 /**
- * The whole app is one screen that shows one of three pages:
- * the card in hand, the pairing code, or calibration.
+ * The app's one screen, which is one pocket. Its lip goes across, what can be
+ * thrown stands in it, and what is said about that is on its front. With the
+ * lip up the front is a page, and with it down one looks into the pocket: that
+ * is the library. What it all does is decided in [Home]; here it is put in its
+ * place, and moved along with the lip.
  */
 @Composable
 fun FlingScreen(vm: FlingViewModel) {
-    // Holding something means you are about to throw it. Do not let the
-    // screen go to sleep in the middle of aiming.
-    val view = LocalView.current
-    val busy = vm.hand.isNotEmpty() || vm.grabbing
-    DisposableEffect(busy) {
-        view.keepScreenOn = busy
-        onDispose { view.keepScreenOn = false }
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val palette = colors
+    val still = reducedMotion()
+    val prints = remember { Prints(context, density.density) }
+    val line = rememberLine(palette.forLine(), prints::numeral)
+    val library = rememberLibraryState(vm)
+    val home = remember(line) {
+        Home(vm, line, prints, PhonePlaces.of(context), library, context, scope).also { it.dark = palette === DarkPalette }
     }
 
-    val page = when {
-        vm.calibrationStep != null -> Page.Calibrate
-        vm.pairing != null -> Page.Code
-        else -> Page.Hand
+    LaunchedEffect(palette) {
+        home.dark = palette === DarkPalette
+        line.paint(palette.forLine())
     }
+    LaunchedEffect(still) { line.lieFlat(still) }
+    LaunchedEffect(home) { home.run() }
+    LifecycleResumeEffect(home) {
+        // Something may have been allowed, or taken, or chosen while it was away.
+        home.look()
+        onPauseOrDispose {}
+    }
+    LifecycleStartEffect(home) { onStopOrDispose { home.putAway() } }
+    BackHandler(home.canGoBack) { home.back() }
+    // Holding something means you are about to throw it. The screen is not to go to sleep over it.
+    KeepAwake(vm.hand.isNotEmpty() || vm.grabbing || vm.sending != null)
 
+    BoxWithConstraints(Modifier.fillMaxSize().background(palette.field).pointerInput(home) {
+        awaitPointerEventScope { while (true) if (awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed && !it.previousPressed }) home.touched() }
+    }) {
+        val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+        val plan = with(density) { Plan(maxWidth.value, maxHeight.value, bars.getTop(this).toDp().value, bars.getBottom(this).toDp().value, fontScale) }
+        LaunchedEffect(home, plan) { home.fit(plan) }
+
+        if (home.libraryThere) {
+            SideEffect { library.covered = plan.height - plan.down }
+            LaunchedEffect(plan) {
+                snapshotFlow { ((line.lip?.bare ?: plan.down) - plan.home) / (plan.down - plan.home) }.collect { library.open = it.coerceIn(0f, 1f) }
+            }
+            Library(
+                library, onDone = home::closeLibrary, onClose = home::shut, onWrite = { home.open(Page.Write) },
+                Modifier.fillMaxSize().padding(top = plan.up.dp).onGloballyPositioned { library.area = it.boundsInRoot() },
+            )
+        }
+        // It lies over the library, and TalkBack leaves out what is covered by something it can see.
+        LineSurface(line, Modifier.fillMaxSize().semantics { hideFromAccessibility() })
+        // With the library open only its lip is for the line. What is over that is for what lies there.
+        val top = if (home.libraryOpen) plan.down - 29 else 0f
+        Box(Modifier.fillMaxSize().padding(top = top.dp).touchesLine(line, top))
+        Header(vm, home, plan)
+        HomeFront(home, vm, plan)
+        Raised(home, vm, plan)
+        if (home.libraryThere) {
+            val seen by remember(plan) { derivedStateOf { library.open > .4f } }
+            if (seen) LibraryFoot(
+                library, onDone = home::closeLibrary, onClose = home::shut,
+                Modifier.align(Alignment.TopCenter).offset(y = (plan.down + 13).dp).graphicsLayer {
+                    translationY = ((line.lip?.y ?: plan.down) - plan.down) * this.density
+                    alpha = smooth(.45f, .9f, library.open)
+                },
+            )
+        }
+        Marks(home)
+    }
+}
+
+/** What is on the front of the pocket while its lip is up. It rides the lip, and is there from half way on. */
+@Composable
+private fun Raised(home: Home, vm: FlingViewModel, plan: Plan) {
+    val page = home.printed
+    if (page == null && !home.grabThere) return
+    val line = home.line
+    val lip = { line.lip?.y ?: plan.home }
+    val up = { ((plan.home - lip()) / (plan.home - plan.up)).coerceIn(0f, 1f) }
+    val density = LocalDensity.current.density
+    val pulls = remember(home, plan) { PullsLip(home, density) }
+    // From the middle of the raised lip to the bottom edge.
     Box(
-        Modifier
-            .fillMaxSize()
-            .background(colors.field)
-            // Stay clear of the status bar, the gesture bar, the camera
-            // cut-out and the keyboard, on either screen of a Fold.
-            .windowInsetsPadding(WindowInsets.safeDrawing),
+        Modifier.offset(y = plan.up.dp).fillMaxWidth().height((plan.height - plan.up).dp).graphicsLayer {
+            translationY = (lip() - plan.up) * this.density
+            alpha = smooth(.34f, .78f, up())
+        },
     ) {
-        AnimatedContent(
-            targetState = page,
-            // The new page rises in; the old one is gone a little sooner.
-            transitionSpec = {
-                (fadeIn(tween(200, easing = EaseOut)) + scaleIn(tween(200, easing = EaseOut), initialScale = 0.98f)) togetherWith
-                    fadeOut(tween(110))
-            },
-            label = "page",
-        ) { shown ->
-            when (shown) {
-                Page.Calibrate -> vm.calibrationStep?.let { CalibrationPage(vm, it) }
-                Page.Code -> (vm.pairing?.state as? LinkState.EnteringCode)?.let { CodeEntryPage(vm, it) }
-                Page.Hand -> HandPage(vm)
-            }
+        if (home.grabThere) GrabPage(vm, plan, Modifier.fillMaxSize())
+        else if (page != null) PageContent(page, vm, { home.open(it) }, Modifier.fillMaxSize().nestedScroll(pulls).pullsLip(home))
+    }
+}
+
+/** Where a page does not scroll, it can be pulled down anywhere, with its lip. */
+private fun Modifier.pullsLip(home: Home) = pointerInput(home) {
+    awaitEachGesture {
+        val first = awaitFirstDown(requireUnconsumed = false)
+        val speed = VelocityTracker()
+        val began = awaitVerticalTouchSlopOrCancellation(first.id) { change, over -> if (over > 0) change.consume() } ?: return@awaitEachGesture
+        speed.addPointerInputChange(began)
+        val ended = verticalDrag(began.id) {
+            speed.addPointerInputChange(it)
+            home.drag(it.positionChange().y / density)
+            it.consume()
         }
+        home.drop(if (ended) speed.calculateVelocity().y / density else 0f)
     }
 }
 
-private enum class Page { Hand, Code, Calibrate }
+/** A page that is pulled down further than it scrolls takes the lip along. */
+private class PullsLip(private val home: Home, private val density: Float) : NestedScrollConnection {
+    /** How far it has been taken, in pixels. */
+    private var pulled = 0f
 
-@Composable
-private fun HandPage(vm: FlingViewModel) {
-    var typingAddress by remember { mutableStateOf(false) }
-    val listed = vm.listed
-    val unpaired = listed.filter { !it.isLinked }
-
-    // Android's own file picker. What is chosen comes back as cards.
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        vm.onPicked(uris)
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+        if (pulled <= 0 || available.y >= 0) return Offset.Zero
+        val back = -min(pulled, -available.y)
+        pulled += back
+        home.drag(back / density)
+        return Offset(0f, back)
     }
-    val pick = { picker.launch(arrayOf("*/*")) }
 
-    Column(Modifier.fillMaxSize()) {
-        TopBar {
-            if (listed.size > 1) {
-                // More than one computer: each gets a chip, and the one
-                // things go to is outlined.
-                ComputerChips(vm, listed)
-            } else {
-                val only = listed.firstOrNull()
-                Label(
-                    text = when {
-                        only != null && only.isLinked -> only.name
-                        only != null -> "Found ${only.name}"
-                        else -> vm.reachingOutTo?.let { "Connecting to $it" } ?: "Looking for your computer"
-                    },
-                    style = Type.small,
-                    color = colors.inkSoft,
-                    modifier = Modifier.padding(end = 12.dp),
-                    maxLines = 1,
-                )
-            }
-        }
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        if (source != NestedScrollSource.UserInput || available.y <= 0) return Offset.Zero
+        pulled += available.y
+        home.drag(available.y / density)
+        return Offset(0f, available.y)
+    }
 
-        Hand(vm, onPick = pick, modifier = Modifier.weight(1f).fillMaxWidth())
-
-        MessageLine(vm)
-        CardActions(vm)
-
-        Box(
-            // Room above keeps the row of card actions from touching the map.
-            Modifier.fillMaxWidth().heightIn(min = 148.dp).padding(top = 12.dp, bottom = 8.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            when {
-                typingAddress -> AddressEntry(
-                    onConnect = { address -> vm.connectTo(address).also { ok -> if (ok) typingAddress = false } },
-                    onCancel = { typingAddress = false },
-                )
-
-                vm.target != null -> LinkedControls(vm, onAdd = { typingAddress = true })
-
-                unpaired.isNotEmpty() -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    unpaired.firstNotNullOfOrNull { (it.state as? LinkState.NeedsPairing)?.message }?.let {
-                        Label(it, Type.small, colors.danger, align = TextAlign.Center)
-                        Spacer(Modifier.height(10.dp))
-                    }
-                    // One filled button per screen: the first computer found
-                    // gets it, any other an outline.
-                    unpaired.forEachIndexed { index, computer ->
-                        if (index == 0) {
-                            PrimaryButton("Pair with ${computer.name}") { vm.startPairing(computer) }
-                        } else {
-                            Spacer(Modifier.height(8.dp))
-                            OutlineButton("Pair with ${computer.name}", compact = true) { vm.startPairing(computer) }
-                        }
-                    }
-                }
-
-                else -> Column(Modifier.padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Label(
-                        "Open Fling on your computer. Both need to be on the same Wi-Fi.",
-                        Type.small, colors.inkSoft, align = TextAlign.Center,
-                    )
-                    QuietButton("Type the computer's address") { typingAddress = true }
-                }
-            }
-        }
+    override suspend fun onPreFling(available: Velocity): Velocity {
+        if (pulled <= 0) return Velocity.Zero
+        pulled = 0f
+        home.drop(available.y / density)
+        return available
     }
 }
 
-/**
- * The computers this phone knows, as a row of chips at the top right. The
- * outlined one is where things go. Tapping another aims at it instead, and
- * tapping one that is not paired yet starts pairing. With motion on, the
- * outline also follows the phone as it is pointed from one to the other.
- */
-@Composable
-private fun ComputerChips(vm: FlingViewModel, listed: List<Computer>) {
-    Row(
-        // Scrolls when the names do not fit, starting from the right-hand end.
-        Modifier.horizontalScroll(rememberScrollState(), reverseScrolling = true).padding(end = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        for (computer in listed) {
-            val chosen = computer === vm.target
-            val linked = computer.isLinked
-            val shape = RoundedCornerShape(10.dp)
-            Box(
-                Modifier
-                    .pressable { vm.choose(computer) }
-                    .height(40.dp)
-                    .widthIn(max = 176.dp)
-                    .clip(shape)
-                    .then(if (chosen) Modifier.border(2.dp, colors.ink, shape) else Modifier.background(colors.fieldSunk))
-                    .padding(horizontal = 12.dp)
-                    .semantics {
-                        selected = chosen
-                        contentDescription = when {
-                            chosen -> "${computer.name}, things go here"
-                            linked -> "Send things to ${computer.name}"
-                            else -> "Pair with ${computer.name}"
-                        }
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Label(
-                    if (linked) computer.name else "Pair ${computer.name}",
-                    Type.small,
-                    if (chosen) colors.ink else colors.inkSoft,
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-}
-
-/**
- * One line under the card. A notice ("Landed on ALEN-PC") takes it over for
- * a few seconds; otherwise it says what can be done right now.
- */
-@Composable
-private fun MessageLine(vm: FlingViewModel) {
-    val linked = vm.target != null
-    val holding = vm.hand.isNotEmpty()
-    val name = vm.targetName
-    // With one computer there is no need to say where things go.
-    val several = vm.severalLinked
-    val text = when {
-        // While the Grab button is down this line is the only feedback on
-        // the phone, so nothing else may take it over.
-        vm.grabbing -> grabLine(vm)
-        vm.notice != null -> vm.notice!!
-        !linked || vm.reaching -> ""
-        FlingConfig.SHOW_TUNING_READOUT && vm.motionOn -> vm.tuning
-        !vm.motionOn && holding && several -> "Tap Send. It goes to $name, where the dot is on the map."
-        !vm.motionOn && holding -> "Tap Send. The dot on the map is where it lands."
-        !vm.motionOn -> "Hold Grab and slide your thumb to pick something on $name's screen."
-        !vm.sensorsAvailable && holding -> "This phone has no motion sensors. Swipe the card up to throw."
-        holding && vm.calibrated && several -> "Flick to throw it at $name."
-        holding && vm.calibrated -> "Flick to throw."
-        holding && several -> "Flick to throw it at $name. It lands mid-screen until you calibrate."
-        holding -> "Flick to throw. It lands mid-screen until you calibrate."
-        vm.calibrated -> "Yank toward you for $name's clipboard, or hold Grab and point at its screen."
-        else -> "Yank toward you for $name's clipboard, or hold Grab to pick from its screen."
-    }
-    AnimatedContent(
-        targetState = text,
-        // The old line is gone before the new one appears, so two sentences
-        // are never readable on top of each other.
-        transitionSpec = { fadeIn(tween(160, delayMillis = 90)) togetherWith fadeOut(tween(90)) },
-        // The tuning readout is three short lines; everything else is one or two.
-        modifier = Modifier.fillMaxWidth().height(if (FlingConfig.SHOW_TUNING_READOUT) 62.dp else 48.dp).padding(horizontal = 24.dp),
-        contentAlignment = Alignment.Center,
-        label = "message",
-    ) { line ->
-        val readout = FlingConfig.SHOW_TUNING_READOUT && line == vm.tuning
-        Label(
-            line,
-            if (readout) Type.tiny else Type.small,
-            colors.inkSoft,
-            modifier = Modifier.fillMaxWidth(),
-            align = TextAlign.Center,
-            maxLines = if (readout) 3 else 2,
-        )
-    }
-}
-
-/** What letting go of the Grab button would do, in words. */
-private fun grabLine(vm: FlingViewModel): String {
-    if (vm.grabOffDesk) return "Pointing away from ${vm.targetName}. Let go to cancel."
-    val target = vm.grabTarget
-    val named = target?.label?.takeIf { it.isNotBlank() }
-    return when (target?.kind) {
-        "region" -> "Let go to take what is in the box."
-        "link" -> "${named ?: "A link"}. Let go to open it here."
-        "file" -> "${named ?: "A file"}. Let go to take it."
-        "image" -> "A picture. Let go to take it."
-        "window" -> "${named ?: "A window"}. Let go for a screenshot of it."
-        "screen" -> "Let go for a screenshot of that screen."
-        else -> if (vm.grabByPointing) "Point at something. Slide your thumb to draw a box."
-        else "Slide your thumb to move the marker."
-    }
-}
-
-/** What can be done with the top card, or with an empty hand. */
-@Composable
-private fun CardActions(vm: FlingViewModel) {
-    val top = vm.hand.firstOrNull()
-    val linked = vm.target != null
-    Row(
-        Modifier.fillMaxWidth().height(56.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (top == null) {
-            if (vm.reaching || vm.grabbing || vm.departing.isNotEmpty()) return@Row
-            // Without motion there is no yank, so the clipboard gets a button.
-            if (linked && !vm.motionOn) OutlineButton("Pull clipboard", compact = true) { vm.pull() }
-            QuietButton("Paste from this phone") { vm.pasteFromPhone() }
-            return@Row
-        }
-
-        // With motion off, or on a phone without the sensors, Send is the
-        // throw. It is then the one filled button, and the rest step back.
-        val send = !vm.motionOn || !vm.sensorsAvailable
-        if (send) PrimaryButton("Send", compact = true) { vm.throwByButton() }
-
-        // Something pulled from a computer is not on the phone yet: open it,
-        // keep it, or pass it on.
-        if (top.fromPc) {
-            val label = if (top is Held.Link) "Open" else "Save"
-            val act = { if (top is Held.Link) vm.open(top) else vm.save(top) }
-            if (send) {
-                OutlineButton(label, compact = true, onClick = act)
-                QuietButton("Share") { vm.share(top) }
-            } else {
-                PrimaryButton(label, compact = true, onClick = act)
-                OutlineButton("Share", compact = true) { vm.share(top) }
-            }
-        }
-        QuietButton("Put down") { vm.putDown(top) }
-    }
-}
-
-/**
- * The bottom of the screen once linked: where things land, the Grab button
- * when the hand is free, the switch between motion and buttons, and the way
- * to add a computer the network search did not find.
- */
-@Composable
-private fun LinkedControls(vm: FlingViewModel, onAdd: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (vm.motionOn) AimPill(vm) else SpotPicker(vm)
-            if (vm.hand.isEmpty() && vm.departing.isEmpty()) GrabButton(vm)
-        }
-        Spacer(Modifier.height(4.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            QuietButton(if (vm.motionOn) "Use buttons instead" else "Use motion instead") { vm.useMotion(!vm.motionOn) }
-            QuietButton("Add a computer", onClick = onAdd)
-        }
-    }
-}
-
-/**
- * The always-visible recalibrate control. The little map of the monitors
- * shows where the phone is aiming, so drift is visible right where the fix is.
- */
-@Composable
-private fun AimPill(vm: FlingViewModel) {
-    val label = if (vm.calibrated) "Recalibrate" else "Calibrate"
-    Row(
-        Modifier
-            .pressable { vm.startCalibration() }
-            .height(52.dp)
-            .clip(CircleShape)
-            .background(colors.fieldSunk)
-            .padding(start = 16.dp, end = 20.dp)
-            .semantics { contentDescription = "$label the aim at ${vm.targetName}" },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        DeskMap(
-            displays = vm.displays,
-            aim = if (vm.calibrated) vm.aimOnDesk else null,
-            modifier = Modifier.size(width = 58.dp, height = 30.dp),
-            strokeWidth = 1.5f,
-        )
-        Spacer(Modifier.width(12.dp))
-        Label(label, Type.label, colors.ink, maxLines = 1)
-    }
-}
-
-/**
- * With motion off: the map of the monitors, larger, as something to touch.
- * A tap or a drag on it sets where throws land and where a grab starts.
- */
-@Composable
-private fun SpotPicker(vm: FlingViewModel) {
-    val displays = vm.displays
-    Box(
-        Modifier
-            .size(width = 168.dp, height = 76.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(colors.fieldSunk)
-            .pointerInput(displays) {
-                if (displays.isEmpty()) return@pointerInput
-                // The same fit the drawing below uses, so a touch lands
-                // exactly on what is drawn under it.
-                val inset = MAP_INSET.toPx()
-                val fit = DeskFit(displays, size.width - 2 * inset, size.height - 2 * inset, MAP_STROKE.dp.toPx())
-                awaitEachGesture {
-                    val down = awaitFirstDown()
-                    vm.chooseSpot(fit.toDesk(down.position - androidx.compose.ui.geometry.Offset(inset, inset)))
-                    while (true) {
-                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) break
-                        vm.chooseSpot(fit.toDesk(change.position - androidx.compose.ui.geometry.Offset(inset, inset)))
-                        change.consume()
-                    }
-                }
-            }
-            .semantics { contentDescription = "Map of ${vm.targetName}'s screens. Touch it to choose where things land." },
-        contentAlignment = Alignment.Center,
-    ) {
-        DeskMap(
-            displays = displays,
-            aim = vm.aimOnDesk,
-            modifier = Modifier.fillMaxSize().padding(MAP_INSET),
-            strokeWidth = MAP_STROKE,
-        )
-    }
-}
-
-private val MAP_INSET = 10.dp
-private const val MAP_STROKE = 1.5f
-
-/**
- * Hold it, pick something on the computer's screen, let go.
- *
- * It is not an ordinary button: the press, every movement of the thumb
- * while it is down, and the release each mean something, so it listens to
- * the touch directly. For a screen reader it is still a plain button, and
- * activating it takes what is under the marker.
- */
-@Composable
-private fun GrabButton(vm: FlingViewModel) {
-    val scale by animateFloatAsState(
-        targetValue = if (vm.grabbing) 0.97f else 1f,
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = 900f),
-        label = "grab press",
+/** The same colours for what draws the pocket. */
+private fun Palette.forLine(): LineColours {
+    fun Color.parts() = floatArrayOf(red, green, blue)
+    val dark = this === DarkPalette
+    return LineColours(
+        field.parts(), front.parts(), hem.parts(), stitch.parts(),
+        shadow = if (dark) floatArrayOf(0f, 0f, 0f) else floatArrayOf(.137f, .078f, .016f),
+        shade = if (dark) .55f else .3f,
     )
-    // Leaving the screen mid-hold (a fold, a page change) ends the grab.
-    DisposableEffect(Unit) {
-        onDispose { vm.grabCancel() }
-    }
-    Box(
-        Modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown()
-                    down.consume()
-                    if (!vm.grabStart()) return@awaitEachGesture
-                    var lifted = false
-                    while (true) {
-                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) {
-                            lifted = true
-                            break
-                        }
-                        val slid = change.position - down.position
-                        vm.grabDrag(slid.x / density, slid.y / density)
-                        change.consume()
-                    }
-                    if (lifted) vm.grabRelease() else vm.grabCancel()
-                }
-            }
-            .semantics(mergeDescendants = true) {
-                role = Role.Button
-                contentDescription = "Grab from ${vm.targetName}'s screen. Hold, then let go on what you want."
-                onClick(label = "take what is under the marker") {
-                    if (vm.grabStart()) vm.grabRelease()
-                    true
-                }
-            }
-            .defaultMinSize(minHeight = 52.dp)
-            .clip(CircleShape)
-            .background(colors.ink)
-            .padding(horizontal = 28.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Label("Grab", Type.label, colors.field, maxLines = 1)
-    }
 }

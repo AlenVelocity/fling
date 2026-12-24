@@ -1,9 +1,10 @@
 import { defineConfig } from "vite";
 
-// Fling has three pages, each loaded by a different kind of window:
+// Fling has four pages, each loaded by a different kind of window:
 //   index.html    the tray window (pairing code, linked phones)
 //   overlay.html  the see-through window a throw flies across
 //   preview.html  the borderless window a thrown picture opens in
+//   permit.html   what a Mac has to allow, next to System Settings
 export default defineConfig({
   // Keep Rust compiler errors on screen during `tauri dev`.
   clearScreen: false,
@@ -22,6 +23,7 @@ export default defineConfig({
         main: "index.html",
         overlay: "overlay.html",
         preview: "preview.html",
+        permit: "permit.html",
       },
     },
   },

@@ -1,7 +1,6 @@
 package dev.fling.app
 
 import android.app.Application
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -11,6 +10,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
 import dev.fling.app.motion.AimLog
 import dev.fling.app.motion.Angles
 import dev.fling.app.motion.Calibration
@@ -25,18 +25,39 @@ import dev.fling.app.net.Discovery
 import dev.fling.app.net.FoundPc
 import dev.fling.app.net.LinkState
 import dev.fling.app.net.PcDisplay
-import dev.fling.app.net.Protocol
+import dev.fling.app.net.Progress
 import dev.fling.app.net.Store
+import dev.fling.app.net.Thumbs
+import dev.fling.app.net.addressOf
+import dev.fling.app.share.CatchBook
 import dev.fling.app.share.Keeper
 import dev.fling.app.share.ShareIntake
+import dev.fling.app.share.caught
+import dev.fling.app.share.noted
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.Executors
 
-/**
- * A card on its way off the top of the screen. [startOffset] is how far it
- * had already been dragged, in pixels, so a swiped card leaves from under
- * the finger instead of jumping back to the middle first.
- */
-data class Departure(val id: Long, val item: Held, val strength: Float, val startOffset: Float = 0f)
+/** Something thrown or caught since the app was started. */
+class Past(val item: Held, val caught: Boolean, val computer: String, val at: Long)
+
+/** What stands between this phone and a computer. */
+enum class Standing { Ready, Asleep, Looking, Unpaired, Outdated }
+
+/** The last thing that was thrown has arrived [on] a computer. */
+class Landed(val on: Computer)
+
+/** The screen, as far as the view model has something to tell it. */
+interface Screen {
+    /** The phone was flicked. [aimedAt] is where it pointed just before. */
+    fun flicked(strength: Float, aimedAt: Angles?)
+
+    /** Something that was thrown and never was in the hand did not get there. */
+    fun cameBack(item: Held)
+}
 
 /**
  * What letting go of the Grab button would take, as the computer reports
@@ -46,8 +67,8 @@ data class Departure(val id: Long, val item: Held, val strength: Float, val star
 data class GrabTarget(val kind: String, val label: String)
 
 /**
- * The app's brain. It owns the connections, the sensors and the cards in
- * hand, and exposes plain values the screen redraws from.
+ * The app's brain. It owns the connections, the sensors and what was shared
+ * in or caught, and exposes plain values the screen redraws from.
  *
  * The phone is linked with every computer it has paired with at the same
  * time (see [Computer]). One of them is the [target]: where a throw lands
@@ -63,10 +84,14 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
 
     private val store = Store(app)
     private val haptics = Haptics(app)
+    private val thumbs = Thumbs(app)
     private val discovery = Discovery(app, ::onPcsFound)
     private val main = Handler(Looper.getMainLooper())
 
-    val sensors = MotionSensors(app, ::onPointing, ::onFlick, ::onPullGesture).also {
+    /** Everything on its way. What the screen needs of it is in SendControls.kt. */
+    internal val sends: Sends = Sends(SendService.Keeper(app) { number -> sends.find(number).forEach(::stopSending) })
+
+    val sensors = MotionSensors(app, ::onFlick, ::onPullGesture).also {
         it.onAnchored = ::onAnchored
     }
 
@@ -83,41 +108,86 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
         private set
 
     /**
-     * The computers worth showing by name: linked ones, and ones that can
-     * be paired with. In name order, so each keeps its place on the screen
+     * Every computer, in name order, so each keeps its place on the screen
      * whichever happened to answer first.
      */
-    val listed: List<Computer>
-        get() = computers.filter { it.isLinked || it.state is LinkState.NeedsPairing }.sortedBy { it.name.lowercase() }
+    val listed: List<Computer> get() = computers.sortedBy { it.name.lowercase() }
+
+    /** The one chosen by hand, even while it cannot be reached. */
+    private var wished: Computer? by mutableStateOf(null)
+
+    /**
+     * The computer the screen is about: where things go, or else the one that
+     * is being waited for. A computer this phone knows comes before one that
+     * only happens to be on the network.
+     */
+    val facing: Computer?
+        get() = wished?.takeIf { it in computers } ?: target
+            ?: listed.filter { isKnown(it) }.let { known -> known.firstOrNull { it.id == store.lastTarget } ?: known.firstOrNull() }
+            ?: listed.firstOrNull { it.state is LinkState.NeedsPairing || it.state is LinkState.EnteringCode }
+            ?: listed.firstOrNull { typed?.let { t -> isSame(it, t) } == true }
+
+    fun isKnown(computer: Computer) = computer.id.isNotEmpty() && store.tokenFor(computer.id) != null
+
+    fun standing(computer: Computer): Standing = when {
+        computer.isLinked -> Standing.Ready
+        computer.state is LinkState.NeedsPairing || computer.state is LinkState.EnteringCode -> Standing.Unpaired
+        computer.state is LinkState.Outdated -> Standing.Outdated
+        // It was tried more than once and did not answer.
+        computer.failures >= 2 -> Standing.Asleep
+        else -> Standing.Looking
+    }
 
     /** The computer showing a pairing code that is waiting to be typed here. */
     val pairing: Computer? get() = computers.firstOrNull { it.state is LinkState.EnteringCode }
-
-    /** A computer that is being connected to right now, for the status line. */
-    val reachingOutTo: String? get() = computers.firstOrNull { it.state is LinkState.Connecting }?.name
-
-    /** True when there is more than one computer to choose between. */
-    val severalLinked: Boolean get() = computers.count { it.isLinked } > 1
-
-    /** The target's name, for sentences. */
-    val targetName: String get() = target?.name ?: "your computer"
 
     /** The monitors of the computer being calibrated, or else of the target. */
     val displays: List<PcDisplay> get() = (calibrating ?: target)?.displays ?: emptyList()
 
     val calibrated: Boolean get() = target?.calibrated == true
 
-    /** The cards in hand. The first one is on top. */
-    val hand = mutableStateListOf<Held>()
+    private val hands = Hand(changed = ::noteCaught, gone = ::letGo)
 
-    /** Cards that were just thrown and are still animating away. */
-    val departing = mutableStateListOf<Departure>()
+    /** What was shared into Fling, or caught from a computer. It stands in the pocket until it is thrown or put down. */
+    val hand: List<Held> get() = hands.held
+
+    /** Counts what comes into the hand, so that the screen can tell one lot from the next. */
+    val handful: Long get() = hands.lot
+
+    /** Everything that was caught and not saved or put down yet, in the hand or not. */
+    val caught: List<Caught> get() = hands.caught
+
+    /** The computer that [item] came from, for as long as it is still to be saved. */
+    fun fromOf(item: Held): String? = hands.of(item)?.from
+
+    /** Something is being written to this phone, or was a moment ago. */
+    var keeping: Boolean by mutableStateOf(false)
+        private set
+
+    /** What was thrown and caught since the start, the latest first. */
+    val past = mutableStateListOf<Past>()
+
+    /** Set by the screen while it is there. */
+    var screen: Screen? = null
+
+    /**
+     * There is something a flick of the phone would throw, so the computer
+     * shows where it would land. The screen decides.
+     */
+    var ready = false
+
+    /** Somebody is picking from the whole phone. Nothing is pulled by a movement meanwhile. */
+    var browsing = false
 
     /**
      * True: flick to throw, yank to pull, point to aim.
      * False: buttons do all three, and the phone can lie on the desk.
      */
     var motionOn: Boolean by mutableStateOf(store.motionGestures)
+        private set
+
+    /** The dark look instead of the yellow one. Everything drawn follows this and never the phone's own setting. */
+    var dark: Boolean by mutableStateOf(store.dark)
         private set
 
     /** While calibrating: which display is being pointed at. Null otherwise. */
@@ -138,13 +208,10 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
     var aimOnDesk: DeskPoint? by mutableStateOf(null)
         private set
 
-    /** How the phone is tilted, each part -1 to 1. The card leans with it. */
-    var tiltRight: Float by mutableStateOf(0f)
-        private set
-    var tiltBack: Float by mutableStateOf(0f)
+    var landed: Landed? by mutableStateOf(null)
         private set
 
-    /** A short line that shows for a couple of seconds, e.g. "Landed on ALEN-PC". */
+    /** A short line that shows for a couple of seconds, e.g. "Saved to Download / Fling". */
     var notice: String? by mutableStateOf(null)
         private set
 
@@ -156,7 +223,7 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
     var reachingForGrab: Boolean by mutableStateOf(false)
         private set
 
-    /** The name of the computer that was asked, for "Asking ALEN-PC for its clipboard." */
+    /** The name of the computer that was asked. */
     var reachingName: String by mutableStateOf("")
         private set
 
@@ -176,18 +243,10 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
     var grabOffDesk: Boolean by mutableStateOf(false)
         private set
 
-    /** Counts refused throws, so the card can shake its head each time. */
-    var refusals: Int by mutableStateOf(0)
-        private set
-
-    /** Live sensor numbers, shown only with FlingConfig.SHOW_TUNING_READOUT. */
-    var tuning: String by mutableStateOf("")
-        private set
-
     val sensorsAvailable: Boolean get() = sensors.available
 
-    /** Whether a grab is steered by pointing the phone (true) or by the thumb alone. */
-    val grabByPointing: Boolean get() = motionOn && calibrated && sensors.available
+    /** Whether a grab is steered by turning the phone (true) or by the thumb alone. */
+    val grabByPointing: Boolean get() = motionOn && sensors.available
 
     // ---- private bookkeeping ----------------------------------------------------
 
@@ -214,21 +273,42 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
     /** The computer the phone was last seen pointing at. See [followPointing]. */
     private var pointedAt: Computer? = null
 
-    private var foreground = false
-    private var tiltBackResting = 0.5f
-    private var nextDeparture = 0L
+    /** The app is on the screen. */
+    var foreground: Boolean by mutableStateOf(false)
+        private set
+
+    /** What there was to say while nobody was looking. */
+    private var saidAway: String? = null
+
+    /** Things thrown out of the hand, which is where they come back to. */
+    private val fromHand = HashSet<Long>()
     private var loggedMovement = 0L
 
     /** The grab in progress, from the button going down to the thumb lifting, and the computer it is on. */
     private var aimer: GrabAimer? = null
+    private var grabSteered = false
+    private var grabSentMs = 0L
     private var grabOn: Computer? = null
 
     /** The computer a pull or a grab is waiting on. */
     private var reachingFrom: Computer? = null
 
+    private val book = CatchBook(File(app.filesDir, "pulled"), File(app.filesDir, "caught.json"))
+
+    /** Writes down what was caught, one after the other and never in the way of a frame. */
+    private val scribe = Executors.newSingleThreadExecutor()
+
     init {
-        // Files pulled in an earlier run are of no use once their cards are gone.
-        File(app.cacheDir, "pulled").deleteRecursively()
+        val now = System.currentTimeMillis()
+        val before = book.read(now).mapNotNull { it.caught(app, book.files) }
+        hands.restore(before)
+        // The library has a page for words.
+        for (one in before.distinctBy { it.item.words ?: it }) if (one.item.words != null) past += Past(one.item, caught = true, one.from, one.at)
+        scribe.execute {
+            book.sweep(now)
+            // Where they were kept before 0.2.
+            File(app.cacheDir, "pulled").deleteRecursively()
+        }
     }
 
     // ---- app in front / in the background -----------------------------------------
@@ -239,7 +319,9 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
         sensorsOnAtMs = SystemClock.uptimeMillis()
         aimLog?.write('S', "start")
         discovery.start()
-        typed = store.manualAddress?.let { parseAddress(it) }
+        typed = store.manualAddress?.let(::addressOf)
+        // One from before they were looked at.
+        if (typed == null) store.manualAddress = null
         syncComputers()
         for (computer in computers) {
             computer.failures = 0
@@ -247,6 +329,8 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
         }
         main.removeCallbacks(tick)
         main.post(tick)
+        saidAway?.let(::say)
+        saidAway = null
     }
 
     fun onBackground() {
@@ -256,17 +340,25 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
         discovery.stop()
         discovered = emptyList()
         main.removeCallbacksAndMessages(null)
+        // What would have cleared it is gone too.
+        notice = null
         if (calibrationStep != null) cancelCalibration()
         grabCancel()
-        for (computer in computers) computer.disconnect()
+        // What is being sent goes on. The rest is connected again on return.
+        for (computer in computers) if (!sends.isSendingTo(computer)) computer.disconnect()
         reaching = false
         target = null
         targetChosen = false
+        wished = null
         pointedAt = null
     }
 
     override fun onCleared() {
-        for (computer in computers) computer.link.disconnect()
+        for (computer in computers) {
+            lost(computer)
+            computer.link.disconnect()
+        }
+        scribe.shutdown()
     }
 
     // ---- finding and connecting to computers ------------------------------------------
@@ -330,6 +422,8 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
         if (computer === reachingFrom) reaching = false
         if (computer === calibrating) endCalibration()
         if (computer === pointedAt) pointedAt = null
+        if (computer === wished) wished = null
+        lost(computer)
         computer.disconnect()
         computers.remove(computer)
         if (computer === target) {
@@ -338,49 +432,57 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
         }
     }
 
+    /**
+     * Forgets [computer] for good, pairing and all. If it is on the network it
+     * is soon found again, as one that this phone does not know.
+     */
+    fun forgetForGood(computer: Computer) {
+        store.forgetPc(computer.id)
+        if (typed?.let { isSame(computer, it) } == true) {
+            typed = null
+            store.manualAddress = null
+        }
+        forget(computer)
+        syncComputers()
+        retarget()
+    }
+
     private fun reconnect(computer: Computer) {
         if (foreground && computer in computers && !computer.link.isConnectedOrConnecting) computer.connect()
     }
 
-    /** Connects to an address typed by hand, like "192.168.1.24:47800". */
-    fun connectTo(address: String): Boolean {
-        val pc = parseAddress(address) ?: return false
+    /** Somebody wants one now. Those that stay away are tried at once, and not only when their wait is over. */
+    fun lookAgain() {
+        for (computer in computers) if (computer.state is LinkState.Searching || computer.state is LinkState.Outdated) {
+            computer.failures = 0
+            reconnect(computer)
+        }
+    }
+
+    /** Connects to an address typed by hand, like "192.168.1.24:47800". Null when it is none. */
+    fun connectTo(address: String): Computer? {
+        val pc = addressOf(address) ?: return null
         store.manualAddress = address.trim()
         typed = pc
         syncComputers()
-        computers.firstOrNull { isSame(it, pc) }?.let {
+        return computers.firstOrNull { isSame(it, pc) }?.also {
             it.failures = 0
             if (!it.link.isConnectedOrConnecting) it.connect()
         }
-        return true
-    }
-
-    private fun parseAddress(text: String): FoundPc? {
-        val trimmed = text.trim().removePrefix("ws://").trimEnd('/')
-        if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() }) return null
-        val host = trimmed.substringBeforeLast(':', trimmed)
-        val port = if (trimmed.contains(':')) trimmed.substringAfterLast(':').toIntOrNull() ?: return null else Protocol.DEFAULT_PORT
-        if (host.isEmpty() || port !in 1..65535) return null
-        return FoundPc(id = "", name = host, hosts = listOf(host), port = port)
     }
 
     // ---- which computer things go to ---------------------------------------------------
 
-    /** A tap on a computer's name: aim everything at it, or start pairing with it. */
+    /** Everything goes to [computer] from now on, or does as soon as it answers. */
     fun choose(computer: Computer) {
-        when (computer.state) {
-            is LinkState.Linked -> {
-                if (grabbing || calibrationStep != null || computer === target) return
-                aimAt(computer)
-                haptics.tick()
-            }
-            is LinkState.NeedsPairing -> computer.link.requestPairing()
-            else -> {}
-        }
+        if (grabbing || calibrationStep != null) return
+        wished = computer
+        if (computer.isLinked) aimAt(computer) else moveTarget(null)
     }
 
     /** Makes [computer] the target, on purpose. */
     private fun aimAt(computer: Computer) {
+        wished = computer
         moveTarget(computer)
         targetChosen = true
         if (computer.id.isNotEmpty()) store.lastTarget = computer.id
@@ -403,6 +505,10 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
      */
     private fun retarget() {
         val linked = computers.filter { it.isLinked }
+        wished?.let {
+            moveTarget(it.takeIf { it in linked })
+            return
+        }
         val now = target?.takeIf { it in linked }
         if (now != null && (targetChosen || now.id == store.lastTarget)) return
         // Nothing was chosen yet: prefer the computer used last time.
@@ -446,6 +552,7 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
                 if (computer === grabOn) endGrab()
                 if (computer === reachingFrom) reaching = false
                 if (computer === calibrating) endCalibration()
+                lost(computer)
                 computer.failures++
                 if (wanted().none { isSame(computer, it) }) {
                     forget(computer)
@@ -506,6 +613,7 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
      * Each computer's calibration moves along with it.
      */
     private fun onAnchored(shift: Float) {
+        aimer?.startOver()
         aimLog?.write('A', "%.1f".format(Math.toDegrees(shift.toDouble())))
         for (computer in computers) {
             computer.onAnchored(shift)?.let { aimLog?.write('K', it, computer.name) }
@@ -515,42 +623,77 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
     override fun onLanded(computer: Computer, throwId: String) {
         if (throwId !in computer.inFlight) return
         haptics.landed()
-        say("Landed on ${computer.name}")
     }
 
+    override fun onSending(computer: Computer, throwId: String, progress: Progress) = sends.moved(computer, throwId, progress)
+
     override fun onThrowResult(computer: Computer, throwId: String, ok: Boolean, error: String?) {
+        if (!ok) return notThrown(computer, throwId, error ?: "${computer.name} refused it.")
+        val short = sends.ended(computer, throwId, null)
         val item = computer.inFlight.remove(throwId) ?: return
-        if (ok) return
-        // It never arrived, so it comes back to hand under a new key, which
-        // makes the screen treat it as a card dropping in.
-        hand.add(0, item.returned())
-        haptics.refused()
-        say(error ?: "${computer.name} refused it.")
+        fromHand.remove(item.key)
+        hands.landed(item)
+        tidy()
+        // Of several, the last one says it. Until then something is still going, and may come back.
+        if (!sends.isSendingTo(computer) && sends.whole) landed = Landed(computer)
+        if (!tellEnd() && short != null) say(short)
+        rest(computer)
+    }
+
+    /** [throwId] did not get there, or was stopped on the way. */
+    internal fun notThrown(computer: Computer, throwId: String, why: String, stopped: Boolean = false) {
+        sends.ended(computer, throwId, why, stopped)
+        val item = computer.inFlight.remove(throwId) ?: return
+        val hadIt = fromHand.remove(item.key)
+        if (stopped) haptics.tick() else haptics.refused()
+        if (hadIt) {
+            // It comes back to hand under a new key, which makes the screen
+            // treat it as something new coming down.
+            val again = item.returned()
+            hands.returned(item, again)
+            thumbs.prepare(listOf(again))
+        } else {
+            hands.returned(item, null)
+            screen?.cameBack(item)
+        }
+        tidy()
+        if (!tellEnd()) say(why)
+        rest(computer)
+    }
+
+    /** Off the screen a connection is only kept for as long as something goes over it. */
+    private fun rest(computer: Computer) {
+        if (!foreground && !sends.isSendingTo(computer)) computer.disconnect()
     }
 
     override fun onPulled(computer: Computer, items: List<Held>, grabbed: Boolean) {
         reaching = false
         if (items.isEmpty()) {
-            say(if (grabbed) "Nothing came back from ${computer.name}." else "${computer.name}'s clipboard is empty.")
+            say(if (grabbed) "Nothing came back" else "${computer.name}'s clipboard is empty.")
             return
         }
         // A link that was pointed at is wanted on this phone's screen, not
-        // as a card: open it straight away.
+        // in the hand: open it straight away.
         val link = items.singleOrNull() as? Held.Link
-        if (grabbed && link != null && Keeper.open(getApplication(), link.url)) {
+        if (grabbed && foreground && link != null && Keeper.open(getApplication(), link.url)) {
             haptics.caught()
+            remember(items, caught = true, computer.name)
             say("Opened from ${computer.name}")
             return
         }
-        hand.addAll(0, items)
-        haptics.caught()
-        say(if (grabbed) "Grabbed from ${computer.name}" else "Caught from ${computer.name}")
+        // It is felt when it falls into the pocket: see [fell].
+        remember(items, caught = true, computer.name)
+        // A new lot, also when something is still standing there.
+        hands.catch(items, computer.name, System.currentTimeMillis())
+        thumbs.prepare(items)
+        tidy()
     }
 
-    override fun onPullFailed(computer: Computer) {
+    override fun onPullFailed(computer: Computer, busy: Boolean) {
+        if (computer !== reachingFrom) return
         reaching = false
         haptics.refused()
-        say("That did not arrive in one piece. Try again.")
+        say(if (busy) "${computer.name} is still sending the last one." else "That did not arrive in one piece. Try again.")
     }
 
     override fun onGrabTarget(computer: Computer, kind: String, label: String) {
@@ -560,7 +703,8 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
         grabTarget = found
         // A light tick when the marker catches on something small, so it
         // can be felt without looking down at the phone.
-        if (kind == "link" || kind == "file" || kind == "image") haptics.tick()
+        val small = kind == "link" || kind == "file" || kind == "image"
+        if (small) haptics.tick()
     }
 
     // ---- pairing ----------------------------------------------------------------------
@@ -578,6 +722,15 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
         main.postDelayed({ reconnect(computer) }, 300)
     }
 
+    // ---- yellow or dark ---------------------------------------------------------------
+
+    /** Switches the look, at once and for good. */
+    fun goDark(on: Boolean) {
+        if (on == dark) return
+        dark = on
+        store.dark = on
+    }
+
     // ---- motion on or off ---------------------------------------------------------------
 
     /** Switches between moving the phone and using buttons. Remembered. */
@@ -585,11 +738,7 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
         if (on == motionOn) return
         motionOn = on
         store.motionGestures = on
-        if (!on) {
-            if (calibrationStep != null) cancelCalibration()
-            tiltRight = 0f
-            tiltBack = 0f
-        }
+        if (!on && calibrationStep != null) cancelCalibration()
         say(if (on) "Flick, yank and point are on." else "Buttons only. The phone can stay on the desk.")
     }
 
@@ -606,23 +755,25 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
      * pixels. Null leaves it to the computer, which uses the middle of its
      * main monitor.
      */
-    private fun landingPoint(on: Computer, aimedAt: Angles? = sensors.aim): Pair<Float, Float>? {
+    internal fun landingPoint(on: Computer, aimedAt: Angles? = sensors.aim): Pair<Float, Float>? {
         val point = if (motionOn) on.pointAt(aimedAt, sensors.anchored) else on.chosenSpot
         return point?.let { it.x to it.y }
     }
 
     // ---- sensors -----------------------------------------------------------------------
 
-    private fun onPointing(aim: Angles, right: Float, back: Float) {
-        if (!motionOn) return
-        // The card leans relative to how the phone is usually held, so the
-        // resting angle slowly follows the hand.
-        tiltBackResting += 0.02f * (back - tiltBackResting)
-        tiltRight = right
-        tiltBack = back - tiltBackResting
+    /** Which edge of the phone is up now, one of Surface.ROTATION_0 to _270. */
+    fun onScreenTurned(rotation: Int) {
+        if (rotation == sensors.screenRotation) return
+        sensors.screenRotation = rotation
+        aimer?.startOver()
+    }
 
-        // A grab steered by pointing wants every reading, for its smoothing.
-        if (grabByPointing) grabOn?.pointAt(aim, sensors.anchored)?.let { aimer?.onPointing(it, SystemClock.uptimeMillis()) }
+    /** While a grab is steered by the phone: every reading of where it points. */
+    private fun onGrabReading(aim: Angles, timeMs: Long) {
+        val grab = aimer ?: return
+        grab.onAim(aim, timeMs)
+        sendGrabMarker(grab)
     }
 
     /**
@@ -634,7 +785,7 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
     private val tick = object : Runnable {
         override fun run() {
             main.postDelayed(this, 1000L / FlingConfig.AIM_UPDATES_PER_SECOND)
-            if (FlingConfig.SHOW_TUNING_READOUT) showTuning()
+            if (FlingConfig.SHOW_TUNING_READOUT) logTuning()
 
             followPointing()
             val on = target
@@ -644,16 +795,17 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
 
             val grab = aimer
             if (grab != null) {
+                aimOnDesk = grab.marker
                 sendGrabMarker(grab)
                 return
             }
             if (on == null) return
 
-            // The computer draws the marker only while something is held
-            // and, when pointing, only while the phone points at or near
+            // The computer draws the marker only while there is something to
+            // throw and, when pointing, only while the phone points at or near
             // its desk.
             val show = point != null &&
-                (hand.isNotEmpty() || SystemClock.uptimeMillis() < showAimUntilMs) &&
+                (ready || SystemClock.uptimeMillis() < showAimUntilMs) &&
                 calibrationStep == null &&
                 on.isLinked &&
                 (!motionOn || isNearDesk(point, on.displays, FlingConfig.AIM_OFF_DESK_MARGIN))
@@ -685,14 +837,12 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
         // wrong place. They stay stored for next time.
         for (computer in waiting) computer.dropCalibration()
         aimLog?.write('K', "dropped, compass not trusted")
-        say("The compass is unsure here. Calibrate once more.")
+        say("The compass is unsure here. Aim once more.")
     }
 
     private fun sendGrabMarker(grab: GrabAimer) {
         val on = grabOn ?: return
-        // Pointing well away from the desk is how a grab is called off.
-        val off = grabByPointing && grab.box == null && !isNearDesk(grab.marker, on.displays, GRAB_OFF_DESK_MARGIN)
-        if (off) {
+        if (grab.away) {
             if (!grabOffDesk) {
                 grabOffDesk = true
                 grabTarget = null
@@ -701,72 +851,97 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
             return
         }
         grabOffDesk = false
+        val now = SystemClock.uptimeMillis()
+        if (now - grabSentMs < 1000L / FlingConfig.GRAB_UPDATES_PER_SECOND) return
+        grabSentMs = now
         on.link.sendGrabAim(grab.marker.x, grab.marker.y, grab.box)
     }
 
     /**
      * The tuning readout: how fast the latest movement went toward the
      * screen and toward you, how much of that came as a burst, and what the
-     * detector made of it. Each finished movement is also written to the
-     * log, where `adb logcat -s Fling` shows it.
+     * detector made of it. Each finished movement is a line in the log,
+     * where `adb logcat -s Fling` shows it.
      */
-    private fun showTuning() {
+    private fun logTuning() {
         val d = sensors.detector
+        if (!d.settled || d.movement == loggedMovement) return
+        loggedMovement = d.movement
         val readings = "to screen %.1f (burst %.1f) · to you %.1f (burst %.1f) m/s".format(
             d.peakForwardSpeed, d.peakForwardBurst, d.peakBackwardSpeed, d.peakBackwardBurst,
         )
-        tuning = "$readings\n${d.verdict}"
-        if (d.settled && d.movement != loggedMovement) {
-            loggedMovement = d.movement
-            Log.i("Fling", "movement ${d.movement}: $readings -> ${d.verdict}")
-        }
+        Log.i("Fling", "movement ${d.movement}: $readings -> ${d.verdict}")
     }
 
     private fun onFlick(strength: Float, aimedAt: Angles?) {
-        if (!motionOn || grabbing || calibrationStep != null || hand.isEmpty()) return
-        throwHand(strength, aimedAt)
+        if (!motionOn || grabbing || calibrationStep != null || !ready) return
+        screen?.flicked(strength, aimedAt)
     }
 
     private fun onPullGesture() {
-        if (!motionOn || grabbing || calibrationStep != null) return
+        if (!motionOn || grabbing || calibrationStep != null || hand.isNotEmpty() || browsing) return
         pull()
     }
 
     // ---- throwing -----------------------------------------------------------------------
 
-    /** Dragging the card off the top of the screen throws it too. */
-    fun throwBySwipe(strength: Float, startOffset: Float) = throwHand(strength, sensors.aim, startOffset)
-
-    /** The Send button: a throw of middling strength, with no movement at all. */
-    fun throwByButton() = throwHand(0.5f, sensors.aim)
-
-    private fun throwHand(strength: Float, aimedAt: Angles?, startOffset: Float = 0f) {
-        if (hand.isEmpty()) return
+    /**
+     * Throws [items] at the target. [strength] is 0 to 1; [aimedAt] is where
+     * the phone pointed, if that was a moment ago. Null when they are on their
+     * way. Otherwise everything is still here, and this is why: [NOBODY], or
+     * something to read.
+     */
+    fun throwThese(items: List<Held>, strength: Float, aimedAt: Angles? = sensors.aim): String? {
         val on = target
-        if (on == null) {
-            refuse("Not linked to a computer yet.")
-            return
+        val why = if (on == null) NOBODY else whyNot(items, on)
+        if (on == null || why != null) {
+            haptics.refused()
+            return why
         }
-        val items = hand.toList()
-        val ids = on.link.throwItems(items, landingPoint(on, aimedAt), strength)
+        val ids = on.link.throwItems(items, landingPoint(on, aimedAt), strength, thumbs)
         if (ids.size != items.size) {
-            refuse("Not linked to ${on.name} right now.")
-            return
+            haptics.refused()
+            return NOBODY
         }
-        items.forEachIndexed { index, item -> on.inFlight[ids[index]] = item }
-        hand.clear()
-        // One card is drawn flying away, even when a stack was thrown.
-        departing.add(Departure(++nextDeparture, items.first(), strength, startOffset))
+        items.forEachIndexed { index, item ->
+            on.inFlight[ids[index]] = item
+        }
+        for (item in hands.fling(items)) fromHand += item.key
+        sends.began(on, on.name, loadsOf(items, ids))
+        remember(items, caught = false, on.name)
         on.markerShown = false
         haptics.thrown()
+        return null
     }
 
-    fun departureFinished(departure: Departure) {
-        departing.remove(departure)
+    private fun remember(items: List<Held>, caught: Boolean, computer: String) {
+        for (item in items) {
+            val same = { it: Past -> it.item.words != null && it.item.words == item.words }
+            if (item.words != null) past.removeAll(same)
+            past.add(0, Past(item, caught, computer, System.currentTimeMillis()))
+        }
+        while (past.size > 60) past.removeAt(past.size - 1)
+    }
+
+    /** Something fell into the pocket: that is felt. */
+    fun fell() = haptics.caught()
+
+    /** Another one is in front, or one was chosen. */
+    fun ticked() = haptics.tick()
+
+    /** The lip was pulled far enough. */
+    fun plucked() = haptics.pluck()
+
+    /** It was to be thrown, and there is nobody to catch it. */
+    fun refused() = haptics.refused()
+
+    /** Small pictures of what may be thrown next, so they are there in time. */
+    fun prepare(items: List<Held>) {
+        thumbs.prepare(items)
+        tidy(items)
     }
 
     private fun refuse(why: String) {
-        refusals++
         haptics.refused()
         say(why)
     }
@@ -786,6 +961,8 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
     }
 
     private fun waitForAnswer(from: Computer, grab: Boolean) {
+        // Of two computers the one that was asked last is listened to.
+        if (reachingFrom !== from) reachingFrom?.link?.forgetAnswer()
         reaching = true
         reachingForGrab = grab
         reachingFrom = from
@@ -800,17 +977,23 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
 
     // ---- grabbing: hold the button, pick something on the screen, let go ----------------------
 
-    /** The Grab button went down. Returns false when a grab cannot start now. */
-    fun grabStart(): Boolean {
+    /** The Grab button went down. Returns false when a grab cannot start now. [byHand]: the phone may steer it. */
+    fun grabStart(byHand: Boolean = true): Boolean {
         if (grabbing || reaching || calibrationStep != null) return false
         val on = target
         if (on == null) {
             refuse("Not linked to a computer yet.")
             return false
         }
-        val pointing = grabByPointing
-        val start = (if (pointing) on.pointAt(sensors.aim, sensors.anchored) else on.spot()) ?: return false
-        aimer = GrabAimer(pointing, start, on.displays)
+        if (on.displays.isEmpty()) return false
+        val aim = sensors.rawAim.takeIf { byHand && grabByPointing }
+        aimer = if (aim != null) {
+            GrabAimer.byHand(aim, on.calibration(sensors.anchored), on.displays)
+        } else {
+            GrabAimer.byThumb(on.spot() ?: return false, on.displays)
+        }
+        grabSteered = aim != null
+        if (grabSteered) sensors.onReading = ::onGrabReading
         grabOn = on
         // Nothing may shift under a marker that is being placed with care.
         sensors.anchorFrozen = true
@@ -836,10 +1019,20 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
         }
         // Steered by the thumb, the marker's place is remembered: the next
         // grab, and the next throw, start from there.
-        if (!grabByPointing) {
+        if (!grabSteered) {
             grabOn?.chosenSpot = grab.marker
             aimOnDesk = grab.marker
+            sendGrabMarker(grab)
         }
+    }
+
+    /** A finger on the drawing of the screens, at [point]. A grab begins there, or goes there, however the phone is held. */
+    fun grabAt(point: DeskPoint) {
+        if (!grabbing && !grabStart(byHand = false)) return
+        val grab = aimer ?: return
+        grab.put(point)
+        aimOnDesk = grab.marker
+        sendGrabMarker(grab)
     }
 
     /** The thumb lifted: take what is outlined. */
@@ -850,7 +1043,7 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
             grabCancel()
             return
         }
-        val (point, box) = grab.release(SystemClock.uptimeMillis())
+        val (point, box) = grab.release()
         endGrab()
         if (!on.link.grab(point.x to point.y, box)) {
             on.link.grabOff()
@@ -869,6 +1062,7 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
 
     private fun endGrab() {
         aimer = null
+        sensors.onReading = null
         grabOn = null
         sensors.anchorFrozen = false
         grabbing = false
@@ -877,37 +1071,111 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
         grabOffDesk = false
     }
 
-    // ---- what you can do with a card ---------------------------------------------------------
+    // ---- what you can do with what is held --------------------------------------------------
 
-    fun putDown(item: Held) {
-        hand.remove(item)
+    fun putDown(items: List<Held> = hand.toList()) {
+        // Its bytes are still being read.
+        if (keeping && items.any { hands.of(it) != null }) return
+        hands.putDown(items)
+        tidy()
     }
 
-    fun save(item: Held) {
-        val result = Keeper.save(getApplication(), item)
-        if (result == null) haptics.refused() else haptics.tick()
-        say(result ?: "Could not save it.")
+    /** Words that are not to be offered again. */
+    fun forget(items: List<Held>) {
+        past.removeAll { old -> old.item.words != null && items.any { it.words == old.item.words } }
     }
 
-    fun share(item: Held) = Keeper.share(getApplication(), item)
-
-    /** Opens a link card in this phone's browser. The card has then done its job. */
-    fun open(item: Held.Link) {
-        if (Keeper.open(getApplication(), item.url)) hand.remove(item) else say("No app here can open that link.")
+    /** Back to the last things on this phone. What was caught is not put down by that, and stays in the pocket. */
+    fun leaveHand() {
+        if (hand.any { it.fromPc }) hands.leave() else hands.putDown(hand.toList())
+        tidy()
     }
 
-    /** Adds cards that were shared into the app. */
+    /**
+     * Keeps [items] on this phone, and takes them out of the pocket once it
+     * was read where they went. Those that could not be written stay.
+     */
+    fun keep(items: List<Held>) {
+        if (keeping || items.isEmpty()) return
+        keeping = true
+        viewModelScope.launch {
+            val went = items.associateWith { item ->
+                // The clipboard is at once. A file may be large.
+                if (item.words != null) Keeper.save(getApplication(), item) else withContext(Dispatchers.IO) { Keeper.save(getApplication(), item) }
+            }
+            val kept = went.filterValues { it != null }.keys.toList()
+            if (kept.size < items.size) haptics.refused() else haptics.tick()
+            say(keptWords(items.size, kept.size, went.values.firstOrNull { it != null }))
+            // Long enough to read it.
+            if (kept.isNotEmpty()) delay(1100)
+            keeping = false
+            putDown(kept)
+        }
+    }
+
+    fun share(items: List<Held>) {
+        hands.lend(items)
+        Keeper.share(getApplication(), items)
+    }
+
+    /** Opens [item] in another app. False when no app here can. */
+    fun open(item: Held): Boolean {
+        val opened = when (item) {
+            is Held.Link -> Keeper.open(getApplication(), item.url)
+            is Held.File -> Keeper.view(getApplication(), item)
+            is Held.Text, is Held.Folder -> false
+        }
+        if (!opened) say("No app here can open that.")
+        return opened
+    }
+
+    /** Adds what was shared into the app. */
     fun onShared(items: List<Held>) {
-        if (items.isNotEmpty()) hand.addAll(0, items)
+        if (items.isEmpty()) return
+        hands.add(items)
+        thumbs.prepare(items)
+        tidy()
     }
 
-    /** Files chosen in Android's own picker become cards. */
-    fun onPicked(uris: List<Uri>) = onShared(ShareIntake.fromUris(getApplication(), uris))
+    /** A chosen folder has been looked through, unless it was thrown before that. Null when it cannot be read. */
+    internal fun onLooked(before: Held.Folder, now: Held.Folder?) {
+        val at = hand.indexOfFirst { it.key == before.key }
+        if (at < 0) return
+        if (now == null) {
+            hands.change(at, null)
+            return refuse("The phone could not read anything in ${before.name}.")
+        }
+        hands.change(at, now)
+        thumbs.prepare(listOf(now))
+    }
 
-    /** Whatever is on this phone's clipboard becomes a card. */
-    fun pasteFromPhone() {
-        val items = ShareIntake.fromClipboard(getApplication())
-        if (items.isEmpty()) say("This phone's clipboard is empty.") else onShared(items)
+    /**
+     * Lets go of the small pictures of what is gone for good. What was thrown
+     * keeps its own until it has landed: it may not be sent yet, or come back.
+     */
+    private fun tidy(next: List<Held> = emptyList()) {
+        if (next.isNotEmpty()) upNext = next
+        val flying = computers.filter { it.isLinked }.flatMap { it.inFlight.values }
+        thumbs.keep(hand + upNext + flying)
+    }
+
+    private var upNext: List<Held> = emptyList()
+
+    /** What is on this phone's clipboard. Android tells the person that it was read. */
+    fun clipboard(): Held? = ShareIntake.fromClipboard(getApplication()).firstOrNull()
+
+    /** Everything that was caught is to outlive the app, until somebody has decided about it. */
+    private fun noteCaught() {
+        val all = hands.kept.map { it.noted() }
+        if (!scribe.isShutdown) scribe.execute { book.write(all) }
+    }
+
+    /** It was put down, saved, or flung on. */
+    private fun letGo(one: Caught) {
+        val path = one.noted().path ?: return
+        // Whoever was given it may read it later, and it may be on its way into
+        // the phone's own files right now. It goes by itself after some days.
+        if (!one.lent && !keeping && !scribe.isShutdown) scribe.execute { book.delete(path) }
     }
 
     // ---- calibration ----------------------------------------------------------------------------
@@ -971,7 +1239,7 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
                 // With a second computer calibrated, pointing starts to
                 // choose between them. This is the moment to say so.
                 val choosable = computers.count { it.isLinked && it.calibrated } > 1
-                say(if (choosable) "Calibrated. Point at a computer to choose it." else "Calibrated. The dot on ${on.name} is your aim.")
+                say(if (choosable) "Aim set. Point at a computer to choose it." else "Aim set. The dot on ${on.name} is your aim.")
             }
             is CalibrationResult.Failed -> {
                 aimLog?.write('K', "failed", result.reason)
@@ -1000,34 +1268,58 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
 
     // ---- notices ------------------------------------------------------------------------------------
 
+    /** How large throws have ended, for as long as nobody has read it. */
+    private val ends = mutableStateListOf<SendEnd>()
+    private var endsTold = 0
+
+    /** The next of those to be read. */
+    val end: SendEnd? get() = ends.firstOrNull()
+
+    fun endRead(end: SendEnd) {
+        ends.remove(end)
+    }
+
+    /** False if nothing large has just ended. */
+    private fun tellEnd(): Boolean {
+        val last = sends.last?.takeIf { it.number > endsTold } ?: return false
+        endsTold = last.number
+        ends += last
+        return true
+    }
+
     private val clearNotice = Runnable { notice = null }
 
     private fun say(text: String) {
         notice = text
+        if (!foreground) saidAway = text
         main.removeCallbacks(clearNotice)
         main.postDelayed(clearNotice, 2800)
     }
 
-    private companion object {
-        /**
-         * While grabbing, pointing this far outside the desk (as a fraction
-         * of its width) means "never mind". Tighter than the throw marker's
-         * margin, so the way out is easy to find.
-         */
-        const val GRAB_OFF_DESK_MARGIN = 0.12f
+    companion object {
+        /** There is no computer to throw it at. */
+        const val NOBODY = ""
 
         /** How long a kept calibration waits for the compass before giving up. */
-        const val COMPASS_PATIENCE_MS = 4000L
+        private const val COMPASS_PATIENCE_MS = 4000L
 
         /** The wait before trying a computer again, times the failures so far. */
-        const val RETRY_MS = 1500L
-        const val RETRY_MAX_MS = 12_000L
+        private const val RETRY_MS = 1500L
+        private const val RETRY_MAX_MS = 12_000L
     }
 }
 
-/** The same item under a new key, for a card that comes back after a failed throw. */
+/** What there is to say about [kept] of [all] things having been written to this phone. [where] is what one of them says. */
+internal fun keptWords(all: Int, kept: Int, where: String?): String = when {
+    kept == 0 || where == null -> "Could not save it."
+    kept < all -> "Saved $kept of $all"
+    else -> where
+}
+
+/** The same item under a new key, for one that comes back after a failed throw. */
 private fun Held.returned(): Held = when (this) {
     is Held.Text -> copy(key = Held.newKey())
     is Held.Link -> copy(key = Held.newKey())
     is Held.File -> copy(key = Held.newKey())
+    is Held.Folder -> copy(key = Held.newKey())
 }

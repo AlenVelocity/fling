@@ -1,45 +1,52 @@
-/* The window a thrown picture opens in: the picture, and nothing else until
-   the pointer is over it. */
+/* The window of a thrown picture: the picture, the shadow it has on the overlay,
+   and nothing else until the pointer is over it.
+
+   The overlay shows the same picture in the same place until this window takes
+   over. Nothing here may fade or move, or that would be seen. */
+
+html,
+body {
+  background: transparent;
+}
 
 body {
-  /* The same colour as the card that grew into this window, so the swap
-     from one to the other cannot be seen. */
-  background: var(--card);
+  /* preview.ts sets it: the room around the picture. */
+  --air: 10px;
 }
 
-#picture {
+#frame {
   position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  opacity: 0;
-  transition: opacity 220ms ease;
+  top: var(--air);
+  left: var(--air);
 }
-body.is-shown #picture {
-  opacity: 1;
+#frame canvas {
+  display: block;
+  /* --rest-shadow in overlay.css is the same. */
+  box-shadow: 1.5px 2px 5.2px rgb(9 5 28 / 0.31);
 }
 
 #grip {
   position: fixed;
-  inset: 0;
+  inset: var(--air);
   cursor: grab;
 }
 #grip:active {
   cursor: grabbing;
 }
 
+/* Two pieces of the same cloth in the corner, ink with yellow on it. */
 .bar {
   position: fixed;
-  top: 10px;
-  right: 10px;
+  top: var(--air);
+  right: var(--air);
   display: flex;
-  gap: 6px;
   opacity: 0;
-  transition: opacity 150ms ease;
+  transition: opacity 120ms ease;
 }
-/* Visible on hover with a mouse, and whenever a key lands on a button. */
+/* Visible on hover with a mouse, and whenever a key lands on a button. On a Mac
+   the app says when the pointer is here. */
 body:hover .bar,
+.is-under .bar,
 .bar:focus-within {
   opacity: 1;
 }
@@ -47,32 +54,40 @@ body:hover .bar,
 .bar button {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  /* Solid enough to read over any picture. */
-  background: rgb(23 20 13 / 0.82);
-  color: #fffdf7;
-  transition: transform 160ms var(--ease-out);
-}
-.bar button:active {
-  transform: scale(0.94);
+  width: 38px;
+  height: 38px;
+  background: var(--black);
+  color: var(--yellow);
 }
 .bar svg {
-  width: 14px;
-  height: 14px;
+  width: 18px;
+  height: 18px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  stroke-width: 2;
+  stroke-linecap: square;
+  stroke-linejoin: miter;
 }
-.bar :focus-visible {
-  outline-color: #fffdf7;
+.bar button:active,
+.bar button:focus-visible {
+  background: var(--yellow);
+  color: var(--black);
+}
+.bar button:focus-visible {
+  border-radius: 0;
+  outline: 2.5px solid var(--black);
+  outline-offset: -6px;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .bar button:hover {
-    background: #17140d;
+    background: var(--yellow);
+    color: var(--black);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar {
+    transition: none;
   }
 }

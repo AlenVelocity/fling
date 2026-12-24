@@ -38,6 +38,10 @@ class MotionModel(
     var aim: Angles? = null
         private set
 
+    /** The same before any smoothing. A grab does its own. */
+    var rawAim: Angles? = null
+        private set
+
     /** How the phone is tilted, each -1 to 1, for the card's lean. */
     var tiltRight = 0f
         private set
@@ -132,6 +136,7 @@ class MotionModel(
     /** Forgets everything, for when the sensors have been off. */
     fun reset() {
         aim = null
+        rawAim = null
         steadyAim = null
         lastRotationMs = 0L
         recent.clear()
@@ -263,6 +268,7 @@ class MotionModel(
         gyroAim = gyro
         val sky = sin(gyro.pitch)
         val raw = Angles(yaw = wrap(gyro.yaw + yawOffset), pitch = gyro.pitch)
+        rawAim = raw
 
         // Smooth the aim: move part of the way to each new reading. How far
         // depends on the time since the last one, so the smoothing is the

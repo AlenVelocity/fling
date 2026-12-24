@@ -53,6 +53,12 @@ class AimMapping(
         )
     }
 
+    /** How far the aim moves for a turn of [right] and [down], in radians. */
+    fun across(right: Float, down: Float) = DeskPoint(
+        x = pixelsPerRadian * right + slantX * down,
+        y = pixelsPerRadian * down + slantY * right,
+    )
+
     /** The same mapping after every yaw has been moved by [shift]. */
     fun shifted(shift: Float) = AimMapping(
         wrap(yawReference + shift), meanRight, meanDown, meanX, meanY, pixelsPerRadian, slantY, slantX,
@@ -62,6 +68,11 @@ class AimMapping(
     fun store(): String = listOf(yawReference, meanRight, meanDown, meanX, meanY, pixelsPerRadian, slantY, slantX).joinToString(",")
 
     companion object {
+        /** For a computer that was never calibrated: its [main] monitor is where the phone points now. */
+        fun guess(main: PcDisplay, aim: Angles) = AimMapping(
+            aim.yaw, 0f, -aim.pitch, main.centerX, main.centerY, main.width / (FlingConfig.SINGLE_SCREEN_SPAN_DEGREES * (PI.toFloat() / 180f)),
+        )
+
         /** The reverse of [store]. Null for anything it did not write. */
         fun restore(text: String?): AimMapping? {
             val n = text?.split(',')?.map { it.toFloatOrNull() ?: return null } ?: return null

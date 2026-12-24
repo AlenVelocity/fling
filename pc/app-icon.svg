@@ -1,10 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <!-- Fling's icon: the card, on sticky-note yellow. One object, leaning the
-       way a tossed note comes to rest. Nothing else, so it still reads at
-       the size of a tray icon.
-       Regenerate every icon size with: npx tauri icon app-icon.svg
-       The phone's launcher icon is the same drawing, in
-       android/app/src/main/res/drawable/ic_launcher_foreground.xml. -->
-  <rect width="512" height="512" rx="116" fill="#FFD644"/>
-  <rect x="162" y="124" width="188" height="264" rx="40" transform="rotate(14 256 256)" fill="#17140D"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Fling's icon: an F whose stem and arm are one line, the way of a throw. It
+       starts on the ground and leaves through the edge, where it runs on, so that a
+       phone can move it inside its mask.
+
+       Made from this: src-tauri/icons (npx tauri icon app-icon.svg), and on the
+       phone ic_launcher_foreground.xml. What is smaller than 32 pixels comes from
+       app-icon-small.svg, a Mac's menu bar from tray-icon.svg, and a Mac's Dock wants
+       100 units of air around the tile. -->
+  <defs>
+    <clipPath id="tile"><rect width="1024" height="1024" rx="232"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <path d="M0 0H1024V1024H0Z" fill="#FFD21F"/>
+    <path d="M230 816C230 384 386 188 1290 166V318C713 335 509 437 454 540H712V680H412V816Z" fill="#1A1209"/>
+  </g>
 </svg>

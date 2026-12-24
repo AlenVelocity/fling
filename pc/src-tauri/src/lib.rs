@@ -2,23 +2,30 @@
 //! same network throw things at. See PROTOCOL.md for the wire format and
 //! DESIGN.md for the look.
 
+mod carry;
 mod clipboard;
 mod discovery;
 mod displays;
+mod folder;
 mod grab;
+mod handoff;
 mod overlay;
 mod pairing;
+mod permit;
 mod preview;
 mod protocol;
+mod recent;
 mod server;
+mod settings;
 mod state;
+mod still;
 mod storage;
 mod throws;
 mod ui;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
@@ -49,16 +56,21 @@ async fn cancel_pairing(ctx: State<'_, Shared>) -> Result<(), ()> {
     Ok(())
 }
 
-/// Removes a phone's token and drops any connection it has open.
+/// Removes a phone's token and ends any connection it has open. `false` when that
+/// could not be saved: then it is still paired.
 #[tauri::command]
-async fn forget_device(ctx: State<'_, Shared>, id: String) -> Result<(), ()> {
-    lock(&ctx.store).forget(&id);
-    let open: Vec<_> = lock(&ctx.phones).values().filter(|p| p.device_id == id).map(|p| p.out.clone()).collect();
-    for out in open {
-        let _ = out.send(Out::Close).await;
+fn forget_device(ctx: State<Shared>, id: String) -> bool {
+    let forgotten = lock(&ctx.store).forget(&id);
+    match &forgotten {
+        Ok(()) => {
+            for phone in lock(&ctx.phones).values().filter(|phone| phone.device_id == id) {
+                phone.line.cut();
+            }
+        }
+        Err(e) => eprintln!("[fling] could not forget a phone: {e}"),
     }
     ctx.refresh_ui();
-    Ok(())
+    forgotten.is_ok()
 }
 
 #[tauri::command]
@@ -66,9 +78,39 @@ fn open_downloads(ctx: State<Shared>) {
     ui::open_downloads(&ctx);
 }
 
+/// "Quit Fling" in the window.
+#[tauri::command]
+fn quit(ctx: State<Shared>) {
+    ui::quit(&ctx);
+}
+
+/// The person chose how throws arrive. They see it once, as it will be.
+#[tauri::command]
+async fn set_landing(ctx: State<'_, Shared>, landing: settings::LandingStyle) -> Result<(), ()> {
+    ctx.set_landing(landing).await;
+    server::sync_displays(&ctx, None).await;
+    throws::rehearse(&ctx, None, throws::REHEARSED_AT).await;
+    permit::offer_for_landing(&ctx);
+    Ok(())
+}
+
+/// Yellow on ink, or the other way round.
+#[tauri::command]
+fn set_dark(ctx: State<Shared>, dark: bool) {
+    lock(&ctx.settings).set_dark(dark);
+    ctx.refresh_ui();
+}
+
 #[tauri::command]
 fn hide_main(ctx: State<Shared>) {
     ui::hide_main(&ctx);
+}
+
+/// The last few things that landed, for the line in the window.
+#[tauri::command]
+async fn recent_files(ctx: State<'_, Shared>) -> Result<Vec<recent::RecentFile>, ()> {
+    let dir = ctx.fling_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || recent::newest(&dir, recent::SHOWN)).await.map_err(|_| ())
 }
 
 // ----- commands the overlay pages call --------------------------------------
@@ -80,8 +122,8 @@ fn overlay_ready(window: WebviewWindow, ctx: State<Shared>) {
 
 /// A card touched down.
 #[tauri::command]
-async fn overlay_landed(ctx: State<'_, Shared>, key: String) -> Result<(), ()> {
-    throws::on_landed(&ctx, &key).await;
+async fn overlay_landed(ctx: State<'_, Shared>, key: String, rect: Option<CssRect>) -> Result<(), ()> {
+    throws::on_landed(&ctx, &key, rect).await;
     Ok(())
 }
 
@@ -91,10 +133,39 @@ fn overlay_idle(ctx: State<Shared>, display: u32) {
     overlay::idle(&ctx, display);
 }
 
-/// The rectangles of the toasts that should take clicks.
+/// A still of the monitor under this overlay, for a landing. `None` without the
+/// permission a Mac wants for it.
+#[tauri::command]
+async fn take_still(window: WebviewWindow, ctx: State<'_, Shared>, ask: still::Ask) -> Result<Option<still::Offer>, ()> {
+    if !window.label().starts_with("overlay-") {
+        return Err(());
+    }
+    Ok(still::take(&ctx, &window, ask).await)
+}
+
+/// What a Mac has allowed Fling. Asks nothing.
+#[tauri::command]
+fn allowed() -> permit::Allowed {
+    permit::allowed()
+}
+
+/// The person wants to allow it.
+#[tauri::command]
+fn permit(ctx: State<Shared>, kind: permit::Kind) {
+    permit::open(&ctx, kind);
+}
+
+/// The rectangles of the things on the screen that should take clicks.
 #[tauri::command]
 fn overlay_regions(ctx: State<Shared>, display: u32, rects: Vec<CssRect>) {
     overlay::set_regions(&ctx, display, rects);
+}
+
+/// A sheet was let go. One that is put down can stay for hours, and the
+/// keyboard should not wait for it.
+#[tauri::command]
+fn overlay_let_go(ctx: State<Shared>) {
+    ui::hand_front_back(&ctx.app);
 }
 
 /// The overlay has wiped its grab marks and painted, so a screenshot taken
@@ -126,6 +197,15 @@ fn open_file(ctx: State<Shared>, path: String) {
     }
 }
 
+/// A stored file is being dragged out of the window. `image` is what to show under
+/// the pointer, a PNG with two pixels to a point.
+#[tauri::command]
+fn carry_out(window: WebviewWindow, ctx: State<Shared>, path: String, image: Vec<u8>) {
+    if let Some(path) = inside_fling_dir(&ctx, &path) {
+        carry::out(&window, path, image);
+    }
+}
+
 /// A page may only point these commands at files under `Downloads/Fling`.
 fn inside_fling_dir(ctx: &Shared, path: &str) -> Option<PathBuf> {
     let path = Path::new(path).canonicalize().ok()?;
@@ -143,7 +223,7 @@ struct PreviewInfo {
 
 #[tauri::command]
 fn preview_info(window: WebviewWindow, ctx: State<Shared>) -> Option<PreviewInfo> {
-    let path = lock(&ctx.previews).get(window.label()).cloned()?;
+    let path = lock(&ctx.previews).get(window.label())?.path.clone();
     Some(PreviewInfo {
         name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
         path: path.to_string_lossy().into_owned(),
@@ -158,10 +238,17 @@ fn preview_ready(window: WebviewWindow, ctx: State<Shared>, ok: bool) {
     }
 }
 
-/// The overlay's card has grown into the preview's place: show the window.
+/// Nothing moves over the picture on the overlay any more: its window takes over.
+/// `itself` says whether it is the picture that lies at `rect`, or only its name.
 #[tauri::command]
-fn preview_show(ctx: State<Shared>, label: String) {
-    preview::show(&ctx, &label);
+fn preview_show(ctx: State<Shared>, label: String, rect: CssRect, itself: bool) {
+    preview::show(&ctx, &label, if itself { preview::Lies::Picture(rect) } else { preview::Lies::Name(rect) });
+}
+
+/// The picture has left the screen before that.
+#[tauri::command]
+fn preview_drop(ctx: State<Shared>, label: String) {
+    preview::drop_unseen(&ctx, &label);
 }
 
 #[tauri::command]
@@ -175,6 +262,8 @@ fn preview_close(window: WebviewWindow, ctx: State<Shared>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    permit::answer_and_leave();
+
     // Starting Fling must not leave it as the app in front. See `ui::front`.
     #[cfg(target_os = "macos")]
     ui::front::remember();
@@ -189,22 +278,40 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_opener::init())
+        .register_asynchronous_uri_scheme_protocol(handoff::SCHEME, |scheme, request, responder| {
+            let (app, label) = (scheme.app_handle().clone(), scheme.webview_label().to_string());
+            tauri::async_runtime::spawn_blocking(move || responder.respond(handoff::answer(&app, &label, &request)));
+        })
         .invoke_handler(tauri::generate_handler![
             get_state,
             cancel_pairing,
             forget_device,
             open_downloads,
+            quit,
+            set_landing,
+            set_dark,
             hide_main,
+            recent_files,
             overlay_ready,
             overlay_landed,
             overlay_idle,
             overlay_regions,
+            take_still,
+            allowed,
+            permit,
+            permit::permit_drag,
+            permit::permit_ask,
+            permit::permit_now,
+            permit::permit_close,
+            overlay_let_go,
             overlay_grab_cleared,
             reveal,
             open_file,
+            carry_out,
             preview_info,
             preview_ready,
             preview_show,
+            preview_drop,
             preview_close,
         ])
         .setup(|app| {
@@ -238,6 +345,10 @@ fn setup(app: &mut tauri::App) -> anyhow::Result<()> {
     let data_dir = debug_env_path("FLING_DATA_DIR").unwrap_or(handle.path().app_data_dir()?);
     let fling_dir = debug_env_path("FLING_SAVE_DIR").unwrap_or(handle.path().download_dir()?.join("Fling"));
     let server_name = computer_name();
+    // Pages may load what is in Downloads/Fling. A development build can save
+    // somewhere else, and its pages have to see that instead.
+    #[cfg(debug_assertions)]
+    let _ = app.asset_protocol_scope().allow_directory(&fling_dir, true);
 
     let ctx: Shared = Arc::new(Ctx {
         app: handle.clone(),
@@ -245,9 +356,13 @@ fn setup(app: &mut tauri::App) -> anyhow::Result<()> {
         fling_dir,
         port: AtomicU16::new(0),
         store: Mutex::new(pairing::PairStore::load(&data_dir)),
+        settings: Mutex::new(settings::Settings::load(&data_dir)),
         pairing: Mutex::new(None),
         phones: Mutex::new(HashMap::new()),
         throws: Mutex::new(HashMap::new()),
+        at_work: Arc::new(AtomicUsize::new(0)),
+        leaving: AtomicBool::new(false),
+        knocks: Mutex::new(pairing::Knocks::default()),
         displays: Mutex::new(Vec::new()),
         overlays: overlay::Overlays::default(),
         next_conn: AtomicU64::new(1),
@@ -262,8 +377,11 @@ fn setup(app: &mut tauri::App) -> anyhow::Result<()> {
         pulled_clipboard: AtomicU32::new(0),
         grab_cleared: Mutex::new(HashMap::new()),
         next_clear: AtomicU64::new(1),
+        handoff: handoff::Handoff::default(),
     });
     app.manage(ctx.clone());
+    let leftovers = ctx.fling_dir.clone();
+    std::thread::spawn(move || storage::sweep(&leftovers));
 
     let displays = displays::enumerate(&handle);
     *lock(&ctx.displays) = displays.clone();
@@ -273,6 +391,17 @@ fn setup(app: &mut tauri::App) -> anyhow::Result<()> {
 
     ui::build_tray(app, &ctx)?;
     ui::watch_main_focus(&ctx);
+    ui::watch_landings(&ctx);
+
+    if permit::just_allowed() {
+        // Shows at once what it was for.
+        let ctx = ctx.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+            server::sync_displays(&ctx, None).await;
+            throws::rehearse(&ctx, None, throws::REHEARSED_AT).await;
+        });
+    }
 
     tauri::async_runtime::spawn(listen(ctx));
     Ok(())

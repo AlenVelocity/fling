@@ -1,42 +1,29 @@
-/* Fling's design tokens for the PC. The same values live in the Android
+/* Fling's colours and type for the PC. The same values are in the Android
    app's Theme.kt; DESIGN.md explains each one. Change both files together. */
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 
-  --field: #ffd644;
-  --field-sunk: #f2c22b;
-  --card: #fffdf7;
-  --ink: #17140d;
-  --ink-soft: #5c5120;
-  --card-soft: #6b665a;
-  --sun: #ffd644;
-  --danger: #c7341c;
-  --line: rgb(23 20 13 / 0.12);
-  --shadow: 23 20 13;
+  /* Fling is yellow. Somebody who would rather have it dark says so in the
+     window, and it does not follow the system. */
+  --field: #ffd21f;
+  --ink: #1a1209;
+  --soft: #604909;
 
-  --r-chip: 10px;
-  --r-field: 16px;
-  --r-card: 20px;
-
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  /* These two do not change with the theme: they are for what lies over
+     somebody else's windows. */
+  --yellow: #ffd21f;
+  --black: #1a1209;
+  --cream: #fff6e2;
 
   --font: "Gabarito Variable", "Gabarito", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --field: #14120c;
-    --field-sunk: #0c0b07;
-    --card: #24211a;
-    --ink: #f5eed8;
-    --ink-soft: #a69e88;
-    --card-soft: #a69e88;
-    --danger: #ff8a70;
-    --line: rgb(245 238 216 / 0.14);
-    --shadow: 0 0 0;
-  }
+[data-dark] {
+  color-scheme: dark;
+  --field: #15110c;
+  --ink: #ffd21f;
+  --soft: #d5bd85;
 }
 
 *,
@@ -51,7 +38,7 @@ body {
   height: 100%;
   font-family: var(--font);
   font-size: 15px;
-  line-height: 1.45;
+  line-height: 1.4;
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
   /* These are app windows, not documents: nothing should select or drag. */
@@ -63,6 +50,7 @@ body {
 
 button {
   font: inherit;
+  letter-spacing: inherit;
   color: inherit;
   background: none;
   border: 0;
@@ -70,7 +58,16 @@ button {
   cursor: pointer;
 }
 
+[hidden] {
+  display: none !important;
+}
+
+:focus {
+  outline: none;
+}
+
 :focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: 2px;
+  outline: 2.5px solid var(--ink);
+  outline-offset: 3px;
+  border-radius: 4px;
 }
