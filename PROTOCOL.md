@@ -57,11 +57,11 @@ Pair only phones you would hand your unlocked PC to.
 ## 2. Coordinates and displays
 
 Positions are in **desktop pixels**: on Windows, virtual-desktop coordinates
-in physical pixels; on macOS, the desktop's points multiplied by the
-display's scale factor, so a Retina screen 1512 points wide is 3024 pixels
-wide. The origin is the top-left corner of the primary monitor, x
-grows to the right and y grows downward. Monitors left of or above the primary
-one have negative coordinates.
+in physical pixels; on macOS, the desktop's points multiplied by the scale
+factor of the sharpest display, so a Retina screen 1512 points wide is 3024
+pixels wide, and so is a plain one of 1512 points beside it. The origin is the
+top-left corner of the primary monitor, x grows to the right and y grows
+downward. Monitors left of or above the primary one have negative coordinates.
 
 The PC describes its monitors with a `displays` array, sorted left to right,
 then top to bottom:
@@ -73,11 +73,13 @@ then top to bottom:
 ]
 ```
 
-`id` is the index in that order. `scale` is the display's scale factor (2.0
-on a Retina screen). The array is empty while a Mac's display is asleep,
-because macOS then reports no monitors. The PC looks at its monitors again
-at every `calibrate`, `throw`, `pull` and `grab`, and sends `displays` if they
-have changed.
+`id` is the index in that order. `scale` is the display's scale factor. On a
+Mac it is the same for all of them, 2.0 with a Retina screen. While
+a Mac's display sleeps the array says what was there before, and it is empty
+if Fling has seen none since it started. A `throw`, a `calibrate`, the first
+`grab_aim` and a `set_landing` that asks to see it wake the display. The PC
+looks at its monitors again at every `calibrate`, `throw`, `pull` and `grab`,
+and sends `displays` if they have changed.
 The phone uses the rectangles for calibration and sends every aim as a desktop
 pixel position. The PC clamps an aim that falls outside every monitor to the
 nearest monitor.
@@ -114,8 +116,17 @@ If `protocol` differs, the side that notices sends
 Success:
 
 ```json
-{ "type": "auth_ok", "displays": [ ... ] }
+{ "type": "auth_ok", "displays": [ ... ], "features": ["folder", "landing"], "landing": "silk" }
 ```
+
+`features` lists what this PC understands beyond the first version of this
+protocol. A phone does not send a message that belongs to a feature the PC did
+not list; a missing `features` means none.
+
+| Feature | Means |
+| --- | --- |
+| `folder` | It takes whole folders (section 4, "A folder") |
+| `landing` | Things can arrive in more than one way, and `landing` is the way they do now (section 4, `set_landing`) |
 
 Failure, after which the connection stays open so the phone can pair again:
 
@@ -150,7 +161,8 @@ The person types the code on the phone:
 Correct code:
 
 ```json
-{ "type": "pair_ok", "token": "<64 hex chars>", "displays": [ ... ] }
+{ "type": "pair_ok", "token": "<64 hex chars>", "displays": [ ... ],
+  "features": ["folder", "landing"], "landing": "silk" }
 ```
 
 The session is now authenticated. The phone stores the token under
@@ -165,9 +177,10 @@ Wrong code or dead request:
 | `reason` | Meaning | Connection |
 | --- | --- | --- |
 | `wrong_code` | Code did not match. `attempts_left` is how many tries remain (5 in total) | Stays open |
-| `too_many_attempts` | Fifth wrong code. The code is destroyed | PC closes |
+| `too_many_attempts` | Fifth wrong code, which destroys the code. Or the eleventh `pair_request` from one address within a minute | PC closes |
 | `expired` | 120 seconds passed | PC closes |
 | `cancelled` | The person dismissed the code on the PC | PC closes |
+| `io` | The code was right, and the PC could not save the pairing | PC closes |
 
 Only one pairing request is active on the PC at a time. A second one replaces
 the first, whose phone gets `pair_failed` with `cancelled`.
@@ -207,17 +220,24 @@ point. `display` is a display `id`, or `null` to remove the target.
 | `id` | Chosen by the phone, unique within the connection |
 | `aim` | Where it should land, in desktop pixels. `null` means the phone is not calibrated; the PC uses the centre of the primary display |
 | `speed` | How hard the flick was, `0.0` (just over the threshold) to `1.0`. The PC only uses it to pace the animation |
-| `item` | One of the four shapes below |
+| `item` | One of the five shapes below |
 
 | `kind` | Fields | Bytes follow | What the PC does on landing |
 | --- | --- | --- | --- |
 | `text` | `text` | no | Puts it on the PC clipboard, shows a toast |
 | `url` | `url` (http or https) | no | Opens it in the default browser |
-| `image` | `name`, `mime`, `size` | yes | Saves to `Downloads/Fling`, opens a preview window at the landing spot |
-| `file` | `name`, `mime`, `size` | yes | Saves to `Downloads/Fling`, shows a toast at the landing spot |
+| `image` | `name`, `mime`, `size`, `thumb`? | yes | Saves to `Downloads/Fling`, opens a preview window at the landing spot |
+| `file` | `name`, `mime`, `size`, `thumb`? | yes | Saves to `Downloads/Fling`, shows a toast at the landing spot |
+| `folder` | `name`, `count`, `size`, `peek`? | yes, file by file | Saves the folder with everything in it to `Downloads/Fling`, shows a toast at the landing spot |
 
 `size` is the exact byte count. `name` is a file name with no path; the PC
 strips anything unsafe and adds ` (2)`, ` (3)` when the name is taken.
+
+`image` and `file` may also carry `thumb`: a small JPEG of the picture (or of
+a frame of the video) as a `data:image/jpeg;base64,` address, at most 320
+pixels on its longer side and 64 KB long. The PC shows it on the card while
+the real bytes are still on their way, and never saves it. The PC ignores one
+that is longer or of another type, so the throw works the same without it.
 
 For `image` and `file` the phone then sends the bytes as binary frames, in
 order, and finishes with:
@@ -231,7 +251,75 @@ sends `{ "type": "throw_cancel", "id": "t7" }` and the PC deletes the partial
 file.
 
 The phone may throw several items one after another. It must not start a
-second `image` or `file` before the first one's `throw_end`.
+second `image`, `file` or `folder` before the first one's `throw_end`.
+
+#### A folder
+
+Only for a PC that lists the `folder` feature. A folder on the phone and an
+album of photos are the same thing here: a name and the files in it.
+
+```json
+{ "type": "throw", "id": "t8", "aim": null, "speed": 0.7,
+  "item": { "kind": "folder", "name": "Lisbon", "count": 214, "size": 1812390213,
+            "peek": ["data:image/jpeg;base64,...", "..."] } }
+```
+
+`count` is how many files the phone means to send and `size` is their bytes
+together. The PC shows them and measures progress by them; it does not hold
+the phone to them. `peek` is up to three small pictures of what is inside,
+under the same rules as `thumb`, for the card. `name` is one folder name.
+
+Then, for each file, the phone sends
+
+```json
+{ "type": "folder_file", "id": "t8", "path": "Day 2/IMG_2041.jpg", "size": 3120443 }
+```
+
+its bytes as binary frames, and
+
+```json
+{ "type": "folder_file_end", "id": "t8", "sha256": "<64 hex chars>" }
+```
+
+`path` is relative to the folder and uses `/`. It has at most 32 parts and
+1024 characters. The PC makes every part a safe name and refuses the throw with
+`bad_request` when a part is empty, `.` or `..`. When all files are sent:
+
+```json
+{ "type": "throw_end", "id": "t8", "files": 213 }
+```
+
+`files` is how many the phone did send. It can be lower than `count`: a file
+that disappeared or cannot be read is left out, before its `folder_file` or
+not at all. The PC compares `files` with what it received, and refuses a folder
+that ends without it.
+
+The PC writes into a hidden folder and only gives it its place and its name
+at the end, so a folder in `Downloads/Fling` is always whole. A wrong hash, size
+or `files` fails the whole folder, and so does `throw_cancel`; nothing is left
+behind. There is one `landed` and one `throw_result` for the folder, with
+`action` `saved`, the folder's `path` and no `sha256`.
+
+### `set_landing`
+
+Only for a PC that lists the `landing` feature. How a throw arrives on the
+PC's screen is a setting of the PC, and a phone may change it:
+
+```json
+{ "type": "set_landing", "landing": "flock" }
+```
+
+`landing` is `silk`, `flock`, `glass`, `slam` or `surface`. The PC stores it
+and tells every connected phone, this one too, with `landing` (section 5). It
+ignores a value it does not know.
+
+With `"try": true` the PC also plays that landing once, with a sample that is
+not saved, copied or opened. `aim` and `speed` then mean the same as in
+`throw` and may be left out. Nothing is sent back for it.
+
+```json
+{ "type": "set_landing", "landing": "flock", "try": true, "aim": null, "speed": 0.6 }
+```
 
 ### `pull`
 
@@ -249,7 +337,7 @@ A grab takes something off the PC's screen without it being copied first. It
 has three steps: the phone shows where it is aiming, the PC shows what that
 would take, the phone takes it.
 
-While the phone's Grab button is held it sends, about 30 times a second:
+While the phone's Grab button is held it sends, 30 to 60 times a second:
 
 ```json
 { "type": "grab_aim", "x": 812.0, "y": 440.5, "box": null }
@@ -257,8 +345,14 @@ While the phone's Grab button is held it sends, about 30 times a second:
 
 The PC draws a marker at `x`, `y` and an outline around what a grab there
 would take. Every time that changes it tells the phone (`grab_target`,
-section 5). The PC looks under the marker about 9 times a second, not on
+section 5). The PC looks under the marker about 16 times a second, not on
 every message.
+
+A hand in the air cannot rest on a line of text, so the PC is generous. When
+the marker has slowed down, a link or a file up to 22 points away counts as
+being under it, the nearest one if there are several, and what is outlined is
+kept until the marker is clearly somewhere else. While the marker is swept
+across the screen only windows are outlined.
 
 `box` is `null` while the phone points at one thing. When the person draws a
 box instead it is a rectangle in desktop pixels, and the PC draws that
@@ -286,7 +380,7 @@ PC answers exactly as it answers `pull`: `clip`, each blob, `clip_end`
 (section 5). A `grab` does not need a `grab_aim` before it; the PC then looks
 under `aim` once. What was outlined within the last 0.7 seconds is taken in
 preference to what is under `aim` at that instant, as long as `aim` is still
-within 14 pixels of it, because letting go of a button moves the phone. A
+on it or near it, because letting go of a button moves the phone. A
 missing `aim` means the centre of the primary display.
 
 ## 5. PC to phone, after authentication
@@ -310,7 +404,7 @@ The final word on a throw. Sent once per `throw`.
 ```
 
 `action` is `copied` (text), `opened` (url), `previewed` (image) or `saved`
-(file). `path` and `sha256` are present for `image` and `file`; `sha256` is
+(file, folder). `path` and `sha256` are present for `image` and `file`; `sha256` is
 what the PC computed from the bytes it wrote.
 
 ```json
@@ -324,6 +418,7 @@ what the PC computed from the bytes it wrote.
 | `hash_mismatch` | `sha256` in `throw_end` did not match the bytes received |
 | `size_mismatch` | More or fewer bytes than `size` arrived |
 | `io` | The PC could not write the file |
+| `no_display` | The PC has no monitor for it to land on, and a Mac's could not be woken |
 | `cancelled` | The phone sent `throw_cancel`, or disconnected mid-transfer |
 
 ### `grab_target`
@@ -358,7 +453,8 @@ and `screen`.
 ### `clip`
 
 The answer to `pull` and to `grab`. `items` is empty when there is nothing
-Fling can send: an empty clipboard, or a box that lies off every monitor.
+Fling can send: an empty clipboard, a box that lies off every monitor, an
+app or a disk that did not answer in time, or a screen that gave no picture.
 
 ```json
 { "type": "clip", "id": "p3", "items": [ { "kind": "text", "text": "hello" } ] }
@@ -417,6 +513,14 @@ as in `auth_ok`. The phone should ask for a new calibration.
 { "type": "displays", "displays": [ ... ] }
 ```
 
+### `landing`
+
+Sent to every phone when the PC's landing changes, whoever changed it.
+
+```json
+{ "type": "landing", "landing": "flock" }
+```
+
 ### `error`
 
 ```json
@@ -428,15 +532,15 @@ as in `auth_ok`. The phone should ask for a new calibration.
 
 ## 6. Blobs
 
-A blob is the byte content of one `image` or `file` item. Rules for both
-directions:
+A blob is the byte content of one `image` or `file` item, or of one file in a
+folder. Rules for both directions:
 
 - At most one blob is open per direction on a connection. Binary frames always
   belong to the open blob of the side that sent them.
 - Frames arrive in order and are appended. There is no per-frame header.
 - JSON messages may be mixed in between binary frames (for example `aim`).
-- The blob closes with `throw_end` (phone to PC) or `clip_item_end` (PC to
-  phone). A blob of size 0 has no binary frames.
+- The blob closes with `throw_end` or `folder_file_end` (phone to PC) or
+  `clip_item_end` (PC to phone). A blob of size 0 has no binary frames.
 - The receiver hashes what it wrote and compares it with the sender's `sha256`.
 
 ## 7. A full session
@@ -463,7 +567,7 @@ phone                                   PC
   |  <--- [binary] --------------------  |
   |  <--- clip_item_end {p1, 0} -------  |
   |  <--- clip_end {p1} ---------------  |
-  |  ---- grab_aim {x,y} (30 per s) -->  |   marker, and an outline round a link
+  |  ---- grab_aim {x,y} (60 per s) -->  |   marker, and an outline round a link
   |  <--- grab_target {link} ----------  |
   |  ---- grab {id:g2, aim} ---------->  |
   |  <--- clip {g2, [url]} ------------  |

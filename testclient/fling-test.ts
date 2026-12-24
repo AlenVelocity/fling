@@ -9,6 +9,8 @@
 //   node fling-test.ts throw url https://example.com --at 3800,400 --speed 0.9
 //   node fling-test.ts throw image photo.png --at 600,500
 //   node fling-test.ts throw file report.pdf
+//   node fling-test.ts throw folder photos/Lisbon
+//   node fling-test.ts landing flock --at 1280,720
 //   node fling-test.ts pull
 //   node fling-test.ts test --code 246810
 //
@@ -19,7 +21,7 @@ import { createHash, createHmac, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { networkInterfaces } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
@@ -72,6 +74,9 @@ async function saveState(state: State) {
 class Phone {
   hello!: Msg;
   displays: Display[] = [];
+  /** What `auth_ok` or `pair_ok` said this PC can do, and how things arrive on it. */
+  features: string[] = [];
+  landing = "";
   closed = false;
   /** JSON messages that arrived while waiting for a different one. */
   aside: Msg[] = [];
@@ -158,6 +163,11 @@ class Phone {
     }
   }
 
+  /** Waits for the card of throw `id` to touch down. Those of failed throws do too, and later. */
+  async landed(id: string): Promise<boolean> {
+    for (;;) if ((await this.expect("landed", 6000)).id === id) return true;
+  }
+
   /** Resolves once the PC has closed the connection. */
   async untilClosed(timeoutMs = 4000) {
     const deadline = Date.now() + timeoutMs;
@@ -176,7 +186,11 @@ class Phone {
     this.send({ type: "auth", protocol: PROTOCOL, device_id: deviceId, proof: proofFor(token, this.hello.nonce) });
     const reply = await this.next();
     if ("bytes" in reply) throw new Error("bytes in reply to auth");
-    if (reply.json.type === "auth_ok") this.displays = reply.json.displays;
+    if (reply.json.type === "auth_ok") {
+      this.displays = reply.json.displays;
+      this.features = reply.json.features ?? [];
+      this.landing = reply.json.landing ?? "";
+    }
     return reply.json;
   }
 }
@@ -333,12 +347,63 @@ async function throwItem(phone: Phone, item: Item, options: ThrowOptions = {}): 
   const result = await phone.expect("throw_result", 30000);
   if (result.id !== id) throw new Error(`throw_result for ${result.id}, expected ${id}`);
   let landed = false;
-  if (options.waitForLanding ?? result.ok) {
-    const note = await phone.expect("landed", 6000);
-    landed = note.id === id;
-  }
+  if (options.waitForLanding ?? result.ok) landed = await phone.landed(id);
   return { id, result, landed, seconds: (Date.now() - started) / 1000 };
 }
+
+interface Inside {
+  /** Where it goes in the folder, with `/` between the parts. */
+  path: string;
+  bytes: () => Promise<Uint8Array>;
+  size: number;
+}
+
+interface FolderOptions extends ThrowOptions {
+  /** Send a wrong hash for the last file. */
+  corruptLast?: boolean;
+  /** Give up after this many files. */
+  cancelAfterFiles?: number;
+  /** Say another number of files in `throw_end`. */
+  claim?: number;
+}
+
+/** PROTOCOL.md 4, "A folder": one throw, then every file in it by itself. */
+async function throwFolder(phone: Phone, name: string, files: Inside[], options: FolderOptions = {}): Promise<ThrowOutcome> {
+  const id = phone.id("t");
+  const started = Date.now();
+  const size = files.reduce((all, f) => all + f.size, 0);
+  phone.send({ type: "throw", id, aim: options.aim ?? null, speed: options.speed ?? 0.5, item: { kind: "folder", name, count: files.length, size } });
+
+  const stop = options.cancelAfterFiles ?? files.length;
+  for (const [index, file] of files.slice(0, stop).entries()) {
+    const bytes = await file.bytes();
+    phone.send({ type: "folder_file", id, path: file.path, size: bytes.length });
+    for (let at = 0; at < bytes.length; at += CHUNK) await phone.sendBytes(bytes.subarray(at, at + CHUNK));
+    const wrong = options.corruptLast && index === files.length - 1;
+    phone.send({ type: "folder_file_end", id, sha256: wrong ? "0".repeat(64) : sha256(bytes) });
+  }
+  if (options.cancelAfterFiles !== undefined) phone.send({ type: "throw_cancel", id });
+  else phone.send({ type: "throw_end", id, files: options.claim ?? files.length });
+
+  const result = await phone.expect("throw_result", 60000);
+  if (result.id !== id) throw new Error(`throw_result for ${result.id}, expected ${id}`);
+  let landed = false;
+  if (options.waitForLanding ?? result.ok) landed = await phone.landed(id);
+  return { id, result, landed, seconds: (Date.now() - started) / 1000 };
+}
+
+/** Every file under `root`, in the order a person would read them. */
+async function filesUnder(root: string): Promise<Inside[]> {
+  const found: Inside[] = [];
+  for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const full = join(entry.parentPath, entry.name);
+    found.push({ path: relative(root, full).split(sep).join("/"), bytes: () => readFile(full), size: (await stat(full)).size });
+  }
+  return found.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+const LANDINGS = ["silk", "flock", "glass", "slam", "surface"];
 
 const MIME: Record<string, string> = {
   png: "image/png",
@@ -829,14 +894,120 @@ async function runTests(flags: Flags) {
     assert(!existsSync(join(dirname(firstPath), "fling-test-cancel.bin")), "the cancelled file was kept");
   });
 
+  console.log("\nFolders");
+  const inside = (path: string, bytes: Uint8Array): Inside => ({ path, bytes: async () => bytes, size: bytes.length });
+  const pages = [inside("read me.txt", small), inside("Day 1/one.png", png), inside("Day 2/late/two.bin", big.subarray(0, 3 * CHUNK + 17)), inside("empty.txt", new Uint8Array(0))];
+  // A name nobody else has, so that cleaning up cannot take anything of the person's.
+  const ours = `fling-test-${randomBytes(5).toString("hex")}`;
+  const folders: string[] = [];
+  /** Compares a stored folder with what was sent, file by file. */
+  const assertFolder = async (path: string) => {
+    folders.push(path);
+    const there = await filesUnder(path);
+    assertEqual(there.map((f) => f.path).join(" | "), pages.map((f) => f.path).sort((a, b) => a.localeCompare(b)).join(" | "), "files in the folder");
+    for (const page of pages) assertEqual(sha256(await readFile(join(path, page.path))), sha256(await page.bytes()), `sha256 of ${page.path}`);
+  };
+  let firstFolder = "";
+  await check("the PC says it takes folders", async () => {
+    assert(phone.features.includes("folder"), `features: ${phone.features.join(", ")}`);
+  });
+
+  await check("a folder arrives whole, with the folders in it", async () => {
+    const out = await throwFolder(phone, ours, pages, { aim: centre(right, -150, 60), speed: 0.7 });
+    assertEqual(out.result.ok, true, "ok");
+    assertEqual(out.result.action, "saved", "action");
+    assert(out.landed, "no landed message");
+    firstFolder = out.result.path;
+    assertEqual(dirname(firstFolder), dirname(firstPath), "where it is");
+    await assertFolder(firstFolder);
+  });
+
+  await check("the same folder again gets a number", async () => {
+    const out = await throwFolder(phone, ours, pages);
+    assertEqual(basename(out.result.path), `${ours} (2)`, "name");
+    await assertFolder(out.result.path);
+    await assertFolder(firstFolder);
+  });
+
+  await check("a text gets through while a folder is on its way", async () => {
+    // The phone may throw words at any time; only files have to queue.
+    const id = phone.id("t");
+    phone.send({ type: "throw", id, aim: null, speed: 0.5, item: { kind: "folder", name: `${ours} during`, count: 1, size: small.length } });
+    phone.send({ type: "folder_file", id, path: "a.txt", size: small.length });
+    const words = await throwItem(phone, { kind: "text", text }, { aim: centre(left) });
+    assertEqual(words.result.ok, true, "the text");
+    await phone.sendBytes(small);
+    phone.send({ type: "folder_file_end", id, sha256: sha256(small) });
+    phone.send({ type: "throw_end", id, files: 1 });
+    const result = await phone.expect("throw_result");
+    assertEqual(result.id, id, "id");
+    assertEqual(result.ok, true, "the folder");
+    folders.push(result.path);
+    await phone.expect("landed");
+  });
+
+  for (const [what, options, error] of [
+    ["one file in it with a wrong hash", { corruptLast: true }, "hash_mismatch"],
+    ["fewer files than the end says", { claim: 9 }, "size_mismatch"],
+    ["giving up half-way", { cancelAfterFiles: 2 }, "cancelled"],
+  ] as [string, FolderOptions, string][]) {
+    await check(`${what} drops the whole folder`, async () => {
+      const out = await throwFolder(phone, "fling-test-broken", pages, { ...options, waitForLanding: false });
+      assertEqual(out.result.ok, false, "ok");
+      assertEqual(out.result.error, error, "error");
+      assert(!existsSync(join(dirname(firstPath), "fling-test-broken")), "the broken folder was kept");
+    });
+  }
+
+  await check("a folder that does not say how many files it has is refused", async () => {
+    const id = phone.id("t");
+    phone.send({ type: "throw", id, aim: null, speed: 0.5, item: { kind: "folder", name: `${ours} uncounted`, count: 0, size: 0 } });
+    phone.send({ type: "throw_end", id });
+    const result = await phone.expect("throw_result");
+    assertEqual(result.ok, false, "ok");
+    assertEqual(result.error, "bad_request", "error");
+  });
+
+  await check("a file in it cannot leave the folder", async () => {
+    const out = await throwFolder(phone, "fling-test-broken", [inside("../fling-escape-2.txt", small)], { waitForLanding: false });
+    assertEqual(out.result.ok, false, "ok");
+    assertEqual(out.result.error, "bad_request", "error");
+    assert(!existsSync(join(dirname(firstPath), "fling-escape-2.txt")), "a file was written outside its folder");
+  });
+
   await check("the connection still works after the failed transfers", async () => {
     const out = await throwItem(phone, { kind: "text", text }, { aim: centre(left) });
     assertEqual(out.result.ok, true, "ok");
   });
 
   await check("no temporary files are left in the folder", async () => {
-    const leftovers = (await readdir(dirname(firstPath))).filter((name) => /^\.fling-.*\.part$/.test(name));
-    assertEqual(leftovers.join(", "), "", "leftover .part files");
+    const leftovers = await readdir(join(dirname(firstPath), ".fling-arriving")).catch(() => []);
+    assertEqual(leftovers.join(", "), "", "what is in .fling-arriving");
+  });
+
+  console.log("\nLandings");
+  await check("a phone can choose how things arrive, and every phone hears of it", async () => {
+    assert(phone.features.includes("landing"), `features: ${phone.features.join(", ")}`);
+    assert(LANDINGS.includes(phone.landing), `unknown landing "${phone.landing}"`);
+    const other = await connectPaired(url, state);
+    const before = phone.landing;
+    for (const landing of [...LANDINGS.filter((l) => l !== before), before]) {
+      phone.send({ type: "set_landing", landing });
+      assertEqual((await phone.expect("landing")).landing, landing, "what this phone hears");
+      assertEqual((await other.expect("landing")).landing, landing, "what the other phone hears");
+    }
+    other.close();
+    const again = await connectPaired(url, state);
+    assertEqual(again.landing, before, "what a new connection is told");
+    again.close();
+  });
+
+  await check("a landing nobody knows changes nothing", async () => {
+    phone.send({ type: "set_landing", landing: "confetti" });
+    const again = await connectPaired(url, state);
+    assertEqual(again.landing, phone.landing, "landing");
+    again.close();
+    assert(!phone.closed, "the PC closed the connection");
   });
 
   console.log("\nPull");
@@ -950,6 +1121,8 @@ async function runTests(flags: Flags) {
 
   if (!flags.keep) {
     for (const path of new Set(created)) await rm(path, { force: true });
+    // Only folders this run was told it made, by their own name.
+    for (const path of new Set(folders)) if (basename(path).startsWith(ours)) await rm(path, { recursive: true, force: true });
     await rm(scratch, { recursive: true, force: true });
   }
 
@@ -1004,6 +1177,8 @@ const USAGE = `Fling test client: a fake phone for the PC app.
   node fling-test.ts throw url <address>          throw a link
   node fling-test.ts throw image <path>           throw a picture
   node fling-test.ts throw file <path>            throw any file
+  node fling-test.ts throw folder <path>          throw a folder with everything in it
+  node fling-test.ts landing [name]               say how things arrive, or choose: silk, flock, glass, slam, surface
   node fling-test.ts pull [--out folder]          fetch the PC clipboard
   node fling-test.ts grab <x,y> [--hold seconds]  hold Grab there, then take what is outlined
   node fling-test.ts grab <x,y> --box x,y,w,h     take a screenshot of that box
@@ -1075,17 +1250,35 @@ async function main() {
       const value = valueWords.join(" ");
       if (!value) throw new Error("throw needs a kind and a value. See: node fling-test.ts help");
       const options: ThrowOptions = { aim: parsePoint(flags.at), speed: Number(flags.speed ?? 0.5) };
+      if (kind === "folder") {
+        const files = await filesUnder(resolve(value));
+        const out = await throwFolder(phone, basename(resolve(value)), files, options);
+        console.log(out.result.ok ? `Landed: ${files.length} files -> ${out.result.path}` : `Failed: ${out.result.error} (${out.result.message})`);
+        await sleep(400);
+        return;
+      }
       let item: Item;
       if (kind === "text") item = { kind, text: value };
       else if (kind === "url") item = { kind, url: value };
       else if (kind === "image" || kind === "file") {
         options.bytes = await readFile(resolve(value));
         item = { kind, name: basename(value), mime: mimeOf(value), size: options.bytes.length };
-      } else throw new Error(`unknown kind "${kind}". Use text, url, image or file.`);
+      } else throw new Error(`unknown kind "${kind}". Use text, url, image, file or folder.`);
 
       const out = await throwItem(phone, item, options);
       console.log(out.result.ok ? `Landed: ${out.result.action}${out.result.path ? ` -> ${out.result.path}` : ""}` : `Failed: ${out.result.error} (${out.result.message})`);
       // Stay connected a moment so the landing animation is not cut short.
+      await sleep(400);
+    } else if (command === "landing") {
+      const [landing] = rest;
+      if (!landing) {
+        console.log(phone.landing || "This PC has only one way.");
+        return;
+      }
+      if (!LANDINGS.includes(landing)) throw new Error(`landing wants one of ${LANDINGS.join(", ")}`);
+      phone.send({ type: "set_landing", landing, try: true, aim: parsePoint(flags.at), speed: Number(flags.speed ?? 0.6) });
+      if (landing !== phone.landing) await phone.expect("landing");
+      console.log(`Things now arrive as ${landing}.`);
       await sleep(400);
     } else if (command === "pull") {
       const pulled = await pull(phone, parsePoint(flags.at));

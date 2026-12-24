@@ -1,12 +1,13 @@
-<img src="pc/app-icon.svg" width="88" alt="Fling's icon: a dark card leaning on a yellow square">
+<img src="pc/app-icon.svg" width="88" alt="Fling's icon">
 
 # Fling
 
-Share something on your Android phone, point the phone at a computer's screen
-and flick. The item flies onto the computer and opens where you aimed. Yank
+A pocket on your Android phone, with your photos, your files, whole albums and
+folders, or whatever you shared to it peeking out. Point the phone at a
+computer's screen and flick. It arrives where you aimed, and opens there. Yank
 the phone back toward you and the computer's clipboard comes to the phone.
-Hold Grab, point at a link, a file or a window on the screen, let go, and that
-comes to the phone without being copied first.
+Hold Receive, point at a link, a file or a window on the screen, let go, and
+that comes to the phone without being copied first.
 
 The phone can be linked with several computers at once, Windows PCs and Macs.
 Whichever one you point at is the one a throw lands on and a yank pulls from,
@@ -23,8 +24,14 @@ Windows and macOS differ it says so.
 
 ## Get it
 
-Download the three pieces from the
-[latest release](https://github.com/AlenVelocity/fling/releases/latest):
+This file describes 0.2.0, which is a
+[pre-release](https://github.com/AlenVelocity/fling/releases/tag/v0.2.0). The
+[latest full release](https://github.com/AlenVelocity/fling/releases/latest) is
+0.1.0, and that is also what the Terminal command below installs. Take all the
+pieces from the same one: both speak version 1 of the protocol, but a mix of
+them has not been tried.
+
+Either has three pieces:
 
 | File | For | How |
 | --- | --- | --- |
@@ -50,11 +57,24 @@ Fling is released under the [MIT licence](LICENSE). The font, Gabarito, is
 under the SIL Open Font Licence
 ([android/GABARITO-LICENSE.txt](android/GABARITO-LICENSE.txt)).
 
+The small films of the landings, in both apps, show a drawn desktop with
+pictures from [MeowScript's site](https://meowscript.vercel.app). The cat is
+[Toon Cat FREE](https://sketchfab.com/3d-models/toon-cat-free-b2bd1ee7858444bda366110a2d960386)
+by [Omabuarts Studio](https://sketchfab.com/omabuarts), repainted. The clouds
+are made from
+[Clouds model to blender](https://sketchfab.com/3d-models/clouds-model-to-blender-14b33cd015b048548670c7a696d71f1e)
+by [gallanonim](https://sketchfab.com/gallanonim) and
+[Stylized clouds](https://sketchfab.com/3d-models/stylized-clouds-e326c36890364526910cba03c1393ebc)
+by [lavakongen](https://sketchfab.com/lavakongen), piled up and lit. All three
+are under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Whoever
+made the rest of what is in those pictures is on
+[MeowScript's credits page](https://meowscript.vercel.app/credits).
+
 ## The landing page
 
 [site/](site) is one React page: what Fling does, a card you can throw from a
-drawn phone onto a drawn monitor, and the download links. It wears the app's
-own design, from [DESIGN.md](DESIGN.md).
+drawn phone onto a drawn monitor, and the download links. It still wears the
+look the apps had up to 0.1.
 
 ```sh
 cd site
@@ -107,20 +127,46 @@ asks again for each copy of the exe in a new location.
 
 What the tray icon does:
 
-- Left click opens a small window: who is linked, the address to type on the
-  phone if it cannot find the PC, and "Forget" for each paired phone.
+- Left click opens a small window: a pocket with the last nine things that
+  landed in it. Drag sideways or scroll to leaf through them, pull the front one
+  up and drop it into any window, or press **Open** or **Show in folder**. The
+  words at the top open the rest: the paired phones (with "Forget", and the
+  address to type on a phone that cannot find the PC), how things arrive, and
+  behind the three dots the theme, the folder and Quit.
 - Right click has "Open Downloads/Fling" and "Quit Fling".
+
+### How things arrive
+
+There are five ways for a throw to land. Choose one in that window or on the
+phone; choosing plays it once on your screen with a sample.
+
+| | What you see | Better with a picture of the screen |
+| --- | --- | --- |
+| **Silk** | It comes up as a sheet of heavy silk and lays itself flat | no |
+| **Flock** | It arrives as a cloud of grains that turns over the desk and settles into the thing | no |
+| **Glass** | It breaks through the screen from behind, and the glass heals | yes |
+| **Slam** | It slams down among your windows, and they all jump | yes |
+| **Surface** | Your desktop turns out to be liquid, and it comes up through it | yes |
+
+All five can use one picture of the screen, taken as the throw arrives: the
+last three are made of it, and with the first two your windows stir a little.
+It stays in memory for the second or two the landing takes and is then
+dropped: never saved, never sent. macOS wants the Screen Recording permission
+for it and may show its recording dot for a moment. Without the permission they
+are drawn over your live desktop instead, and nothing on it moves.
 
 What happens to each thing you throw:
 
 | You throw | The PC |
 | --- | --- |
-| Text | Puts it on the clipboard and shows a toast where it landed |
+| Text | Puts it on the clipboard. It stays where it landed for a few seconds |
 | A link | Opens it in your default browser |
 | A picture | Saves it to `Downloads\Fling` and opens a borderless preview where it landed. Drag it to move it, double-click to open it in your picture viewer, Esc to close |
-| Any other file | Saves it to `Downloads\Fling` and shows a toast where it landed. Click the toast to show the file in Explorer |
+| Any other file | Saves it to `Downloads\Fling` and leaves it where it landed for a few seconds. Click it to show the file in Explorer, or drag it to have it stay on the screen. To drop the file into another app, pull it out of the pocket in the small window |
+| A folder or an album | Saves it as a real folder in `Downloads\Fling`, with the folders inside it. It gets its name only when all of it is there, so a folder you can see is always whole |
 
-Paired phones are remembered in `%APPDATA%\dev.fling.desktop\paired.json`.
+Paired phones are remembered in `%APPDATA%\dev.fling.desktop\paired.json`,
+and the chosen landing next to it in `settings.json`.
 
 ## On a Mac
 
@@ -162,20 +208,27 @@ Fling". There is no Dock icon. Paired phones are remembered in
 files go to `~/Downloads/Fling`.
 
 macOS asks before it lets an app do some of what Fling does. Each question
-comes the first time it matters, and each can be changed later under System
-Settings, Privacy & Security:
+comes the first time it matters. For the last two Fling opens the right list in
+System Settings and puts itself next to it: drag the icon onto the list. For
+Screen Recording Fling then starts again by itself, because macOS wants that.
+Each can be changed later under System Settings, Privacy & Security:
 
 | macOS asks about | When | Without it |
 | --- | --- | --- |
 | Local Network | When Fling starts | The phone cannot find or reach the Mac |
-| Screen Recording | The first grab that takes a picture | Screenshots show the wallpaper and no windows |
+| Screen Recording | The first grab that takes a picture, or when you choose Glass, Slam or Surface | Screenshots show the wallpaper and no windows, and nothing on your desktop moves when something lands |
 | Accessibility | The first grab, or the first pull with nothing newly copied | A grab finds windows but never a link or a picture inside one, and a pull never brings selected text |
 
 The app is signed "ad hoc", without a developer certificate, so macOS ties
-these permissions to the exact build. After rebuilding and copying a new
-`Fling.app` over the old one it may ask again, and for Screen Recording and
-Accessibility the old "Fling" line in System Settings may have to be removed
-(the minus button) before the new build can be switched on.
+these permissions to the exact build. A new `Fling.app` over the old one has to
+be allowed again, and Fling offers that the next time it matters. It removes its
+old line from the list first, so that the new one can be dropped onto it.
+
+Keep the app in Applications. macOS guards Documents, Desktop and Downloads, and
+an app that runs from there has it ask about the folder.
+
+When the Mac's display has gone to sleep, a throw, a grab or aiming wakes it, as a
+key would. It unlocks nothing: behind a locked screen a file is saved all the same.
 
 What a grab finds on a Mac: a link or a picture in Safari and in apps built
 on Chromium or Electron, otherwise the window under the marker, and the
@@ -184,14 +237,15 @@ gives the Finder window, not the file: that is not written yet. Selected
 text comes on a pull the same way as on Windows.
 
 The test client works the same way (`node fling-test.ts test --code 246810`
-against a debug run), with two things to know. The display has to be awake:
-while it sleeps macOS reports no monitors at all, and pairing then answers
-with none. And the check that copies files puts files from `testclient/` on
+against a debug run), with two things to know. Start Fling while the display is
+awake: while it sleeps macOS reports no monitors at all, and until Fling has
+seen one, pairing answers with none. And the check that copies files puts files from `testclient/` on
 the clipboard, which makes a clipboard manager such as Raycast ask for
 access to that folder.
 
 Checked on a 14-inch MacBook Pro (one Retina display, macOS 27). Not
-checked: two displays, above all two with different scale factors.
+checked: two displays. The arithmetic for two with different scale factors is in
+the unit tests, and nobody has seen it on a desk.
 
 ## Build and install the phone app
 
@@ -203,12 +257,13 @@ cd android
 
 The APK is `android\app\build\outputs\apk\debug\app-debug.apk`.
 
-`.\gradlew assembleRelease` makes the smaller APK a release carries. It is
-signed with your own key if `~/.gradle/gradle.properties` names one (the top
-of [android/app/build.gradle.kts](android/app/build.gradle.kts) says how),
-and with the debug key otherwise. Android refuses to install an APK over one
-signed with a different key: uninstall the old one first, which also forgets
-its pairings and calibrations.
+`.\gradlew assembleRelease` makes the APK a release carries. It is a sixth of the
+size, and Android draws a debug build more slowly, so judge how things move on
+this one. It is signed with your own key if `~/.gradle/gradle.properties` names
+one (the top of [android/app/build.gradle.kts](android/app/build.gradle.kts)
+says how), and with the debug key otherwise. Android refuses to install an APK
+over one signed with a different key: uninstall the old one first, which also
+forgets its pairings and calibrations.
 
 To install it, turn on Developer options and USB debugging on the phone,
 connect it by USB, accept the prompt on the phone, then:
@@ -224,58 +279,57 @@ the APK to the phone and open it there.
 ## Pair the phone with the PC
 
 1. Start Fling on the PC. Put the phone on the same Wi-Fi.
-2. Open Fling on the phone. Within a few seconds the top right corner says
-   "Found" and the PC's name, and a button appears: "Pair with" that name.
-3. Tap it. The PC shows a 6-digit code in its window.
-4. Type the code on the phone. It sends itself on the sixth digit.
+2. Open Fling on the phone. Within a few seconds "Meet Fling" shows a screen
+   with the PC's name on it.
+3. Press **Pair**. Six digits stand up out of the pocket in the PC's window.
+4. Type them on the phone. They send themselves on the sixth.
 
 The phone now holds a token for that PC and reconnects by itself whenever
-the app is open. A code lasts two minutes and allows five tries. "Forget" in
-the PC's window removes a phone; it has to pair again after that.
+the app is open. A code lasts two minutes and allows five tries. **Forget** in
+the PC's window, under the phone's name, removes a phone; it has to pair again
+after that. **Forget computer** on the phone, behind the three dots next to a
+computer, does the same from the other side.
 
-If the phone keeps saying "Looking for your computer", tap "Type the
-computer's address" and enter the address shown at the bottom of the PC's
-window.
+If the phone keeps looking, press **Enter address** and type the one the PC's
+window shows under the phone's name.
 
 ## Several computers
 
-Pair with a second computer the same way. Once the phone is linked with one,
-any other computer running Fling on the network shows up at the top right as
-a chip that says "Pair" and its name. Tap it and type the code. A computer the
-network search does not find can be added with "Add a computer" at the bottom:
-type the address its window shows.
+Press the computer's name at the top left of the phone's screen. The pocket goes
+up, and every computer Fling knows is on it with its monitors: "Ready", "Asleep"
+or "Looking". **Add computer** finds others on this network, or takes an address
+for one the search does not find.
 
-The phone then stays connected to all of them at once and remembers where
-each one was, so the next time the app opens they are simply there. Each has a
-chip at the top right. The outlined chip is the **target**: where a throw
-lands, where a yank or a grab takes from, and whose screens the little map at
-the bottom shows.
+The phone stays connected to all of them at once and remembers where each one
+was, so the next time the app opens they are simply there. The one with the
+check mark, whose name is at the top, is the **target**: where a throw lands, and
+where a yank or a grab takes from.
 
-There are two ways to choose the target:
+There are two ways to choose it:
 
-- **Tap its chip.** This always works, with motion on or off.
-- **Point at it.** Calibrate each computer once (the pill at the bottom
-  calibrates the target, so tap a chip, calibrate, tap the other, calibrate).
-  From then on the target follows the phone: swing it from the PC's monitors
-  to the Mac and the outline moves to the Mac's chip, the phone ticks, and the
-  yellow dot shows on the Mac's screen for a moment so you can see it took.
+- **Tap it** on that page. This always works, with motion on or off.
+- **Point at it.** Aim once at each computer (next section). From then on the
+  target follows the phone: swing it from the PC's monitors to the Mac and the
+  name at the top changes, the phone ticks, and the marker shows on the Mac's
+  screen for a moment so you can see it took.
 
 So to move something from the PC to the Mac: point at the PC and yank (or
-grab), turn to the Mac, flick. The card is in your hand in between; it never
-has to be saved on the phone.
+grab), turn to the Mac, flick. It stands in your pocket in between; it never has
+to be saved on the phone.
 
 Pointing only changes the target when you swing from one computer's screens to
-another's. It never overrides a chip you tapped while the phone is held still,
-and aiming at the ceiling or your lap changes nothing. The changeover is
-decided while the phone is steady, not during a flick or a yank.
+another's. It never overrides a computer you chose while the phone is held
+still, and aiming at the ceiling or your lap changes nothing. The changeover
+is decided while the phone is steady, not during a flick or a yank.
 
-## Calibrate
+## Aim at your screens
 
-Fling needs to know which direction each monitor is in. Tap the pill at the
-bottom of the phone screen ("Calibrate to aim", later "Recalibrate").
+To throw something onto a certain place, Fling needs to know which direction
+each monitor is in. It offers this after pairing. Later it is on the page behind
+the computer's name, as **Aim at your screens** or **Aim again**.
 
-1. The PC draws a ring in the middle of one monitor, and the phone's map
-   fills in the same monitor.
+1. The PC draws a ring in the middle of one monitor, and the phone says which
+   one it is: "Aim at the left screen".
 2. Hold the phone the way you will when throwing, and point its top edge at
    the ring, the way you point a TV remote.
 3. Tap anywhere on the phone. Repeat for the next monitor.
@@ -285,15 +339,14 @@ twice, or the monitors in the wrong order) the phone says so and starts over.
 The tap itself knocks the phone a little, so what is measured is where it
 pointed in the moment before your finger landed: hold still, then tap.
 
-After calibrating, the yellow dot shows on the PC for a few seconds so you
-can see whether it is right, and from then on whenever you hold something.
-The map on the phone shows the same dot.
+Afterwards the marker shows on the PC for a few seconds so you can see
+whether it is right, and from then on whenever you hold something. The dot on
+the computer's little monitors on the phone is the same spot.
 
-**A calibration is meant to last.** It is kept on the phone, one per
-arrangement of monitors, and comes back by itself when you reopen the app,
-when you come back from another app, and when a monitor that was asleep
-wakes up. You should only need "Recalibrate" after moving your chair or the
-monitors.
+**It is meant to last.** It is kept on the phone, one per arrangement of
+monitors, and comes back by itself when you reopen the app, when you come back
+from another app, and when a monitor that was asleep wakes up. You should only
+need "Aim again" after moving your chair or the monitors.
 
 What makes that possible is the compass. The gyroscope alone drifts by a
 degree or so a minute and can lose its bearings each time the app leaves the
@@ -301,42 +354,85 @@ screen, so the phone measures the gyroscope against the compass and takes
 the difference out, slowly enough that the compass's own twitching never
 shows. If the compass cannot be trusted where you sit (Android reports it
 needs recalibrating, or a magnet is close) the phone says "The compass is
-unsure here" and the calibration you then make lasts until the app next
-leaves the screen. Waving the phone in a figure of eight usually settles it.
+unsure here" and what you then measure lasts until the app next leaves the
+screen. Waving the phone in a figure of eight usually settles it.
 
-Before you calibrate, throws still work. They land in the middle of the
-primary monitor.
+Without any of this throws still work. They land in the middle of the primary
+monitor. Grabbing does not need it either.
 
 ## Throw and pull
 
-- Share anything to "Fling to PC" from any app's share sheet. It appears as
-  a card. Share several pictures at once and they stack. Or stay in Fling:
-  tap the empty outline to pick files, or "Paste from this phone" to make a
-  card of the phone's clipboard.
-- Flick the phone forward, toward the monitor. The card leaves through the
-  top of the screen. You feel one tap as it leaves and a softer one when it
-  lands on the PC. A flick throws the whole stack.
-- With nothing in hand, yank the phone toward you. The PC's clipboard arrives
-  as a new card: text, a link, a picture, or copied files. "Save" keeps it on
-  the phone (text and links go to the phone's clipboard, files to
-  `Download/Fling`), "Share" passes it to another app, and a link has "Open".
+What the phone opens on is a pocket with your newest photos and files in it. The
+one in front is the one a flick throws. Swipe sideways to leaf through them.
+
+- **Flick** the phone forward, toward the monitor. What is in front leaves
+  through the top of the screen. You feel one tap as it goes and a softer one
+  when it lands, and "Landed" shows under the computer's name. Or throw the
+  thing itself off the top with your finger, or press **Fling**.
+- **Several.** Tap things and they stand up out of the pocket with a number on
+  them. A flick then throws all of them, in that order.
+- **From another app.** Share anything to "Fling to PC", several things at once
+  if you like. They stand in the pocket until you throw them or press **Put
+  down**.
+- With nothing in hand, **yank** the phone toward you, pull the pocket down
+  with your finger, or tap **Receive**. The PC's clipboard falls into the pocket:
+  text, a link, a picture, or copied files. **Save** keeps it on the phone (files
+  go to `Download/Fling`; for text the button says **Copy** and for a link
+  **Open**), **Share** passes it to another app, and a flick throws it on.
 - Select text on the PC and yank, without copying it. If you have copied
   something new since your last pull, that comes first; yank again for the
   selection.
-- "Put down" drops a card without throwing it.
 
-Both gestures have a touch version, which also works if the sensors are not
-tuned yet: drag a card up off the screen to throw it, and drag the empty
-outline down to pull.
+A movement of the phone throws nothing before you have touched the pocket,
+shared something to Fling or caught something, so opening the app in a moving
+hand is safe.
 
-The same layout runs on the cover screen and the inner screen of a Fold. A
-card in hand stays in hand when you fold or unfold.
+Something that cannot be delivered falls back into the pocket, and the phone
+says why.
+
+The landing's name at the top right opens the five ways things can arrive, with a
+film of each. The half disc next to it turns the app dark, and back to yellow.
+
+The same layout runs on the cover screen and the inner screen of a Fold. What
+is in the pocket stays there when you fold or unfold.
+
+### All your photos and files
+
+**Library**, at the lower left, lets everything out of the pocket: "Recent",
+"Photos" with your albums first, "Files" with your folders first, and "Text",
+where you can also write something.
+
+- Tap a photo or a file to pick it. It gets a check mark.
+- **All** on an album or a folder takes the whole of it. Tapping the album
+  itself opens it, and there "Take all 214" does the same. Then tap the ones
+  you do not want: it stays one album, without those.
+- Hold one until the phone ticks and draw over the others to pick a whole run.
+- **Done** puts what you picked into the pocket. A flick throws it.
+
+An album or a folder arrives on the PC as a folder, with the folders inside it,
+in `Downloads\Fling`. While something large is on its way the front of the pocket
+shows how far it is, with **Stop** under it, and it goes on when you leave the
+app, with a notification that says the same. A file that cannot be read is
+left out, and the phone says so: "Flung 212 of 214".
+
+A PC with an older Fling takes no whole folders, and the phone says so.
+
+### What the phone asks for
+
+Nothing is asked for before it is needed, and Fling works without any of it.
+
+| Android asks about | When | Without it |
+| --- | --- | --- |
+| Photos and videos | "Allow photos", where your photos would be | "Pick one" opens Android's own chooser. With "Only selected photos" Fling shows those, and "Choose more" changes which |
+| All files | "Allow files", where your files would be. Android opens its settings for this one | "Pick one" takes one file, and "Choose a folder" takes a whole folder through Android's chooser |
+| Notifications | The first large throw | It is sent all the same, only there is nothing to see it by outside the app |
+
+What Fling reads there stays on the phone until you throw it.
 
 ## Grab from the PC's screen
 
-With nothing in hand a Grab button shows at the bottom. Hold it and point the
-phone at the PC. The yellow marker appears there, and an outline shows what
-letting go would take:
+Hold **Receive**, at the lower right, and point the phone at the PC. The marker
+appears there, and an outline shows what letting go would take:
 
 | The outline is round | Letting go |
 | --- | --- |
@@ -345,15 +441,41 @@ letting go would take:
 | A picture in a browser or an app | Brings a screenshot of just the picture |
 | Anything else | Brings a screenshot of that window, or of the whole monitor over bare desktop |
 
-The line under the card on the phone says the same thing in words, and the
-phone ticks when the marker catches on a link, a file or a picture.
+The phone says the same in words, and ticks when the marker catches on a link, a
+file or a picture.
 
-- **A box.** While holding, slide your thumb away from the button. The spot
-  the marker was on becomes one corner and your thumb drags the other. Let go
-  and that part of the screen arrives as a picture.
-- **Cancel.** Point the phone away from the monitors and let go.
-- **Not calibrated yet.** The marker starts mid-screen and your thumb moves
-  it, like a laptop trackpad. There is no box in this mode.
+- **A box.** While holding, slide your thumb clearly away from the button. The
+  spot the marker was on becomes one corner and your thumb drags the other. Let
+  go and that part of the screen arrives as a picture.
+- **Cancel.** Swing the phone away from the monitors and let go.
+- **Never aimed?** It works all the same. The marker waits in the middle of
+  the main monitor while you lower the phone to it, and goes where you turn it
+  from there.
+- **Motion off.** Your thumb moves the marker, like a finger on a laptop's
+  trackpad. There is no box then.
+
+### Pointing at small things
+
+A line of text on a monitor is half a degree high from where you sit, and no
+hand in the air is that steady. So both sides help:
+
+- **Slow is fine.** A quick turn takes the marker as far as the phone turned. A
+  slow one takes it less than half as far, so the last bit can be done with
+  care.
+- **Trembling is taken out** when the phone hardly turns, and not on the way,
+  where it would only be felt as lag.
+- **Near is enough.** The PC takes the nearest link or file within 22 points of
+  the marker, outlines it, and holds on to it until the marker is clearly
+  somewhere else. What is outlined when you let go is what you get.
+- **The aim need not be right.** Quick turns pull the marker back to
+  where the phone points, and an edge you push against gives way until it fits
+  again.
+
+The numbers were tuned on a model of a hand that corrects what it sees, with
+drift and trembling added, driving the real code. It reached and held a link in
+about 1 second, where the old steering took about 2.5 and kept slipping off. A
+model is not a hand: if it feels wrong in yours, "Tune the flick and the pull"
+has the numbers.
 
 How well the outline finds links and files depends on the app: it works in
 browsers (checked in Edge and Zen) and in Explorer. An app that tells Windows
@@ -361,23 +483,24 @@ nothing about its contents only ever gives its window.
 
 ## Without moving the phone
 
-"Use buttons instead", at the bottom of the phone screen, turns flick, yank
-and pointing off. The phone can then lie on the desk.
+Press the computer's name at the top of the phone's screen, then turn **Buttons
+only** on. That turns flick, yank and pointing off, and the phone can lie on the
+desk.
 
-- **Send** throws the card in hand.
-- The map of your monitors becomes something to touch: tap or drag on it to
-  choose where throws land. The dot shows the spot, and the PC shows its
+- **Fling** throws what is in front, or everything you picked.
+- On the page with the computers its monitors become something to touch: tap one
+  to choose where throws land. The dot shows the spot, and the PC shows its
   marker there while you hold something.
-- **Pull clipboard** does what a yank does.
-- With several computers, tap a chip at the top to say which one all of this
-  is for.
-- **Grab** works as above, steered by your thumb from the spot on the map.
+- **Receive** opens a page with the PC's monitors. **Pull the clipboard** does
+  what a yank does. Or tap a monitor, move the marker with your finger until the
+  outline is around what you want, and press **Take it**.
 
-"Use motion instead" switches back. The choice is remembered.
+The same place switches back. The choice is remembered.
 
 Separately from that, with Android's animations turned off ("Remove
-animations") and Windows' "Animation effects" off, cards fade in where they
-land instead of flying.
+animations") nothing on the phone swings or flies, and with Windows'
+"Animation effects" off, or "Reduce motion" on a Mac, things fade in where they
+land.
 
 ## Tune the flick and the pull
 
@@ -404,23 +527,23 @@ Each value has a comment saying what it does. Change one, then run
 | "The compass is unsure here" keeps coming up | Wave the phone in a figure of eight. If it never settles at your desk, set `COMPASS_ANCHOR` to false |
 | With two computers, the target flips while you aim near the edge between them | Raise `TARGET_SWITCH_DEGREES` (3) |
 | Pointing somewhere else entirely changes the target | Lower `TARGET_REACH_DEGREES` (25) |
-| The grab marker will not sit still on a link | Raise `GRAB_SMOOTHING_SECONDS` (0.12). It will trail your hand more |
-| A grab takes the thing next to the one outlined | Raise `GRAB_RELEASE_LOOKBACK_MS` (110): your thumb jolts the phone more than that allows for |
-| A box starts when you only meant to hold | Raise `GRAB_BOX_START_DP` (14) |
+| The grab marker will not sit still on a link | Lower `GRAB_STEADY_HERTZ` (1.8). It will trail your hand more |
+| Small things are hard to hit, or it takes too much turning | Lower or raise `GRAB_SLOW_GAIN` (0.4) |
+| A grab is called off when you did not mean it, or will not be | Raise or lower `GRAB_AWAY_DEGREES` (11) |
+| A grab takes the thing next to the one outlined | Raise `GRAB_RELEASE_LOOKBACK_MS` (70): your thumb jolts the phone more than that allows for |
+| A box starts when you only meant to hold | Raise `GRAB_BOX_START_DP` (22) |
 | The box, or the thumb-steered marker, moves too fast or too slowly | Change `GRAB_PIXELS_PER_DP` (6) |
 
 To see what your own movements measure, set `SHOW_TUNING_READOUT` to true
-and reinstall. The lines under the
-card then show, for your last movement, the top speed toward the screen and
-toward you, how much of each came as a burst, and what the detector made of
-it:
+and reinstall. With the phone on USB, `adb logcat -s Fling` then says for each
+movement the top speed toward the screen and toward you, how much of each came
+as a burst, and what the detector made of it:
 
 ```
-to screen 2.8 (burst 2.1) · to you 0.9 (burst 0.5) m/s
-Flick: 2.8 m/s, strength 0.88
+movement 12: to screen 2.8 (burst 2.1) · to you 0.9 (burst 0.5) m/s -> Flick: 2.8 m/s, strength 0.88
 ```
 
-When nothing fired, the second line names the threshold that was missed.
+When nothing fired, the end of the line names the threshold that was missed.
 
 How the gestures are told apart: the phone's acceleration is turned into room
 coordinates and added up, which gives its speed toward the monitor you were
@@ -469,9 +592,12 @@ The file format is described in
 Turn `RECORD_TRACE` off again afterwards; it writes about 30 kB a second
 while the app is open.
 
-The numbers for how a card flies are separate: on the PC at the top of
-[pc/src/overlay/overlay.ts](pc/src/overlay/overlay.ts), on the phone at the
-top of [Hand.kt](android/app/src/main/java/dev/fling/app/ui/Hand.kt).
+The numbers for how things move are separate. Each way of landing has its own
+file in [pc/src/landings/](pc/src/landings), with its numbers at the top; the
+cloth in the window and on the phone is
+[pc/src/cloth/cloth.ts](pc/src/cloth/cloth.ts) and
+[ui/line/](android/app/src/main/java/dev/fling/app/ui/line), which hold the
+same numbers.
 
 ## Test without the phone
 
@@ -498,12 +624,12 @@ node fling-test.ts aim 1280,720 --for 5
 written on, the landscape monitor runs from 0,0 to 2560,1440 and a portrait
 one to its left from -1440,-449 to 0,2111.
 
-`grab` holds the Grab button at a point for `--hold` seconds and prints what
+`grab` holds **Receive** at a point for `--hold` seconds and prints what
 the PC outlined and what came back; screenshots and files are written to
 `testclient\pulled`. `hover` only holds it over each point in turn and prints
 what was outlined, which is the quick way to see what an app offers.
 
-`node fling-test.ts test` runs 37 checks and exits non-zero if any fails:
+`node fling-test.ts test` runs 48 checks and exits non-zero if any fails:
 discovery, the handshake, refused and accepted pairing, every item type at
 aimed coordinates on both monitors, a 24 MB file in 96 chunks, damaged,
 short, long and cancelled transfers, file names that try to leave the folder,
@@ -522,6 +648,8 @@ environment variables, which a release build ignores:
 | `FLING_DATA_DIR` | Keep paired phones in this folder instead of `%APPDATA%` |
 | `FLING_SAVE_DIR` | Save files here instead of `Downloads\Fling`. The checks expect the folder to be called `Fling` |
 | `FLING_PORT` | Listen on this port |
+| `FLING_SETTINGS_APP` | On a Mac: the identifier of an app that stands in for System Settings when permissions are asked for |
+| `FLING_ALLOWED` | On a Mac: a file whose existence stands in for the permission |
 
 ```powershell
 $env:FLING_TEST_PAIR_CODE = "246810"; $env:FLING_DRY_OPEN = "1"; npm run tauri dev --prefix pc
@@ -533,124 +661,99 @@ node testclient\fling-test.ts test --code 246810
 
 Other tests:
 
-- `cargo test --manifest-path pc\src-tauri\Cargo.toml` runs 35 unit tests of
-  the PC backend on Windows and 34 on a Mac. The Mac's grab code is compiled
-  into the Windows test run as well, so a slip in it shows up on either
+- `cargo test --manifest-path pc\src-tauri\Cargo.toml` runs 70 unit tests of
+  the PC backend on a Mac, and about as many on Windows. The Mac's grab code is
+  compiled into the Windows test run as well, so a slip in it shows up on either
   machine.
-- `.\gradlew test` in `android/` runs 63 unit tests: flick and pull detection
+- `.\gradlew test` in `android/` runs 280 unit tests: flick and pull detection
   on made-up sensor traces and on two real recordings (25 flicks, 5 yanks),
   the calibration maths, the compass anchor (surviving a sensor restart,
   cancelling drift, ignoring a bent or untrusted compass), choosing between
   two computers by pointing (a PC's monitors and a laptop below them), the
-  grab marker (pointing, drawing a box, steering by thumb), and the phone's
-  protocol messages.
+  grab marker (pointing, drawing a box, steering by thumb, and the hand made of
+  numbers that the steering is tuned on), the cloth and the line of the pocket,
+  picking and taking back out of albums and folders, sending a whole folder, and
+  the phone's protocol messages.
 - `node testclient\fake-computer.ts` is a pretend second computer for trying
   the phone app's several-computers side with one real computer in the room.
   It prints what is thrown at it and answers a pull with a line of text. Add
-  it on the phone with "Add a computer" and this PC's address with port
-  47810; its pairing code is 246810.
+  it on the phone with **Add computer**, **Enter address** and this PC's address
+  with port 47810; its pairing code is 246810.
 - `npm run dev` in `pc/`, then `http://localhost:1420/overlay.html` in a
-  browser, is the flight animation with no app behind it. Click to throw.
-  Add `?slow=4` to watch it at quarter speed.
+  browser, is every landing over a drawn desktop, with no app behind it. Click
+  to throw; the line at the top names the keys. `http://localhost:1420/` is the
+  small window the same way.
 
 ## When something does not work
 
 | Problem | Likely cause |
 | --- | --- |
-| Phone says "Looking for your computer" | Wi-Fi is off on the phone (mobile data alone cannot reach the PC), Windows Firewall blocked Fling, the two are on different networks, or the router isolates Wi-Fi clients from each other. Typing the PC's address gets round the last one only if the router allows the connection at all |
-| Phone says "Found" but never links | The PC forgot the phone. Tap "Pair with" again |
-| A second computer never shows up as a chip | The network search missed it. Tap "Add a computer" and type the address its window shows. The phone remembers it after that |
-| Things go to the wrong computer | Look at which chip is outlined. Tap the right one, or calibrate both so that pointing chooses. If pointing picks the wrong one, recalibrate the one it should have picked |
-| It lands on the wrong monitor or off target | Recalibrate, pointing with the top edge of the phone and holding still before you tap. If it goes off again without you having moved, copy out the aim diary |
-| Nothing lands, the phone says the PC refused it | Look at the message: a damaged transfer is worth one retry; "could not save" means `Downloads\Fling` is not writable |
+| Phone says "Looking for it" and finds nothing | Wi-Fi is off on the phone (mobile data alone cannot reach the PC), Windows Firewall blocked Fling, the two are on different networks, or the router isolates Wi-Fi clients from each other. Typing the PC's address gets round the last one only if the router allows the connection at all |
+| Phone wants to pair with a PC it was paired with | The PC forgot the phone. Press "Pair" again |
+| A second computer never shows up under "Add computer" | The network search missed it. Press "Enter address" and type the one its window shows. The phone remembers it after that |
+| Things go to the wrong computer | Look at the name at the top. Press it and tap the right one, or aim at both so that pointing chooses. If pointing picks the wrong one, aim again at the one it should have picked |
+| Most files are missing under Files | Android shows an app only its own files until you allow all of them: "Allow files", or "Choose a folder" for one folder |
+| "Flung 212 of 214" | Two files could not be read, often because they are only in the cloud or belong to another app. The rest arrived |
+| It lands on the wrong monitor or off target | Aim again, pointing with the top edge of the phone and holding still before you tap. If it goes off again without you having moved, copy out the aim diary |
+| Nothing lands, the phone says the PC refused it | Look at the message: a damaged transfer is worth one retry; "could not save" means `Downloads\Fling` is not writable; "has no screen on" means a Mac that is shut |
 | Grab only ever outlines the whole window | That app does not describe its contents to Windows. Draw a box with your thumb instead |
-| Grab outlines nothing and the marker does not show | Not calibrated and motion is on: the marker starts mid-screen on the main monitor; slide your thumb to move it |
+| The grab marker stops at an edge you did not point at | The aim is off by a little. Keep turning: the edge gives way, and it fits again from then on |
 | A yank brings old clipboard text, not what is selected | Something was copied since the last pull, so that came first. Yank again |
-| A picture opens as a toast, not a preview | The format is one WebView2 cannot decode, such as HEIC. The file is saved all the same |
+| A picture lands as a sheet, not a preview | The format is one WebView2 cannot decode, such as HEIC. The file is saved all the same |
 | `gradlew` stops at "Fetching distribution" | Java could not reach the Gradle download. Fetch `gradle-9.8.2-bin.zip` from services.gradle.org with a browser or curl and put it in `%USERPROFILE%\.gradle\wrapper\dists\gradle-9.8.2-bin\<the folder already there>\` |
 | The build says a library needs compileSdk 37 | A dependency was updated past Android 16. Either keep the versions in `android/app/build.gradle.kts`, or install the Android 17 platform and raise `compileSdk` |
 
-## What has and has not been tried on a real phone
+## What has and has not been tried
 
-Checked on this PC: all 31 test-client checks against the PC app, the overlay
-on the real desktop (see-through, on top, takes clicks only on a toast, lands
-at the aimed pixel on the right monitor), a real link opening in the default
-browser, and the picture preview.
+Version 0.2.0 has a new face on every side, so this list starts again. What was
+tried in a hand before it is at the end.
 
-Checked in an Android 16 foldable emulator against the real PC app: launch,
-sharing text and a link into the app, connecting, a refused and an accepted
-pairing code, throwing a link by swipe, pulling text and a picture, throwing
-that picture back to `Downloads\Fling`, reconnecting after the screen locks,
-and the layout on the cover and inner screens.
+On a MacBook Pro (one Retina display, macOS 27):
 
-Checked on the Galaxy Z Fold 7 itself (Android 16):
+- The phone app in an emulator, paired with the app on the Mac and throwing at it
+  through a locked screen with the display asleep: photos and a video one after
+  another, an album of 22, three files at once with one of 50 MB, words and a
+  link, by flicking up and by button; the clipboard back again; choosing a landing;
+  the phone app and the Mac app started again in between.
+- The test client on the real desktop, against a debug run: all 47 checks it had
+  passed, on a build from a few hours before the last changes. What came after,
+  such as waking the display, was tried with the phone app as above.
+- All five landings on the real desktop, with the picture of the screen and
+  without it, and frame by frame in the browser with a picture, a picture that
+  has no small copy, and a folder.
+- The way to a permission, with a stand-in for System Settings that has a list
+  to drop onto: the helper sits next to it, the icon is dragged, Fling starts
+  again. In the real System Settings only macOS and the person at the Mac can
+  finish it.
 
-- The APK installs over adb and the phone has the three sensors the app uses.
-- With the phone on the same Wi-Fi it found the PC over mDNS and connected to
-  the release build without an address being typed, and it paired.
-- Flicks and yanks. Detection was rebuilt twice from recordings made on this
-  phone (25 flicks and 5 yanks in all, now replayed in the unit tests), and
-  its owner then tried it in the hand and found it consistent.
+On Windows:
 
-Grab, buttons and the picker, checked on 29 Nov 2026:
+- The landings ran on a real desktop with two monitors in an earlier state of
+  this version. The program as it is now was compiled for Windows on a Mac and
+  has not been started there yet.
 
-- On this PC with the test client: a link in Edge and in Zen comes back as its
-  address, a picture as a screenshot of just the picture, a file in Explorer
-  as the file (with extensions hidden), a folder and plain window as a
-  screenshot of the window, bare desktop as the monitor, a drawn box as a
-  picture of exactly that size. No marker or outline is in any screenshot.
-  Selected text comes on the second of two pulls.
-- In an Android 16 emulator against the PC app: the Grab button steered by
-  thumb (marker and outline on the PC, the line of text on the phone, the
-  screenshot arriving as a card), buttons mode, a spot chosen on the map,
-  Send, PC clipboard, Paste and the file picker opening.
+In Android 16 emulators, small, large and unfolded, at normal and at 130 % type,
+yellow and dark:
 
-The lasting calibration, checked on 29 Nov 2026 in the emulator only: a
-stored calibration comes back after the app is restarted and after it has
-been to the background, the PC's marker then sits where the stored
-calibration puts it, and the aim settles within about three degrees a second
-after the app opens even though the emulator's gyroscope loses its bearings
-by 89 degrees every time. Whether the Fold's gyroscope does the same, and how
-steady its compass is at this desk, is not known: the aim diary will show it.
+- Pairing, throwing one thing, several, a whole folder and an album, by button
+  and by hand, Stop, a throw that is refused and comes back, the computer going
+  to sleep, receiving, holding Receive, and every page.
 
-Several computers and the Mac app, checked on 29 and 30 Nov 2026:
+On a real phone, 0.2.0 has been tried once by its owner, who found it good. There
+was no list to go through and nothing was measured.
 
-- In an Android 16 emulator, with the PC app and `fake-computer.ts` as a
-  second computer: pairing with the second one from its chip, both linked at
-  once, a tap on a chip moving the target, text pulled from the PC and sent
-  to the second computer and the other way round, both computers coming back
-  by themselves after the app is restarted, and, with a calibration planted
-  for each, the target and the aim marker moving to the other computer when
-  the emulated phone is turned to point at it, and back.
-- On the MacBook Pro, by an agent working on the Mac itself: the app builds
-  and all 37 test-client checks pass against it; the overlay is see-through,
-  lets clicks through, takes a click on a toast, shows over a full-screen
-  app and above the Dock, and never takes the keyboard; a throw lands on the
-  aimed pixel of the Retina screen; a drawn box comes back with exactly its
-  pixels; text, a file, a picture and a pull work in the installed app; the
-  PC's test client finds the Mac on the network by its name. Grabs of a
-  window, a link, a picture and selected text work in a debug run that
-  borrowed another app's permissions.
-- Not checked: the real phone linked with both, in particular choosing
-  between them by pointing (the emulator can only turn its phone in quarter
-  turns); a grab in the installed Mac app, which needs two permissions
-  granted by hand first; a Mac with two displays.
+Not tried by anyone yet, or not known to be:
 
-Not checked by me. These need the phone in a hand and nobody has reported on them yet:
+- The frame rate of the pocket on a real phone, in numbers, and how the new
+  steering of a grab feels to other hands than its owner's. It was tuned on a
+  model of a hand.
+- The Intel half of the Mac app.
+- Two displays of different sharpness on a Mac. The arithmetic is in the unit
+  tests.
 
-- That a calibration made on the Fold really does last across app switches,
-  and that the compass at this desk does not make the dot wander.
-- Grab by pointing: whether the marker is steady enough to rest on a link,
-  whether letting go keeps the thing that was outlined, and the box drawn
-  with the thumb. The numbers behind all three are first guesses.
-- Whether a grabbed link opens in the browser you expect on the Fold.
-
-- Flicks and yanks by anyone else, or in the other hand, or on the inner
-  screen. The thresholds are fitted to one person's recordings from one
-  evening.
-- How accurately the aim lands, and how quickly it drifts.
-- That the top edge is the natural thing to point with on both screens.
-- The haptic taps.
-- "Save" and "Share" on a pulled card, and the share sheet entry as Samsung
-  shows it.
-- How the card's lean and the throw feel at the phone's real frame rate.
+From the versions before, and unchanged since: flicks, yanks and aiming were
+tried on a Galaxy Z Fold 7. Their detection was rebuilt twice from recordings
+made on that phone (25 flicks and 5 yanks, now replayed in the unit tests), and
+its owner found it consistent. The thresholds are fitted to one person's hand.
+Files, links and pictures were grabbed from Edge, Zen and Explorer on a PC, and
+from a browser on a Mac.
