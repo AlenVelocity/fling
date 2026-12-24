@@ -14,22 +14,37 @@ export function LandingView({ closing, index, source, aim, back }: Props) {
   const desk = useRef<HTMLCanvasElement>(null);
   const still = useRef<HTMLCanvasElement>(null);
   const air = useRef<Air | null>(null);
-  const [size, resize] = useState([innerWidth, innerHeight]);
-  const [w, h] = size;
-  const previous = useRef({ size, shot });
+  const [[w, h], resize] = useState([0, 0]);
+  const settled = useRef<typeof shot | null>(null);
   const width = Math.round(Math.min(w * 0.54, h * 0.4, 435));
   const last = useRef({ x: 0, y: 0 });
   const x = clamp(shot.aim.x * w, width / 2 + 12, w - width / 2 - 12);
   const y = clamp(shot.aim.y * h, h * 0.12 + width * 0.55, h * 0.77 - width * 0.55);
   useLayoutEffect(() => {
-    // A phone toolbar can report a different height every frame.
+    // Use the actual CSS box, which can differ from innerHeight by
+    // a fraction of a pixel even before the phone toolbar moves.
+    if (!w) {
+      const { width, height } = box.current!.getBoundingClientRect();
+      resize([width, height]);
+      return;
+    }
+    // Resizing rebuilds the GPU context. Keep it alive through launch and
+    // flight, then pick up the latest size when the print comes to rest.
     let pending: number | undefined;
     const observer = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect;
       clearTimeout(pending);
-      if (w !== width || h !== height) pending = window.setTimeout(() => resize([width, height]), 150);
+      if (settled.current !== shot || !width || !height || (w === width && h === height)) return;
+      pending = window.setTimeout(() => resize([width, height]), 150);
     });
     observer.observe(box.current!);
+    return () => {
+      clearTimeout(pending);
+      observer.disconnect();
+    };
+  }, [w, h, shot]);
+  useLayoutEffect(() => {
+    if (!w) return;
     const pen = wallpaper(desk.current!, w, h);
     const layer = document.createElement("canvas");
     layer.hidden = true;
@@ -43,21 +58,18 @@ export function LandingView({ closing, index, source, aim, back }: Props) {
       }
     }
     return () => {
-      clearTimeout(pending);
-      observer.disconnect();
       air.current?.dispose();
       air.current = null;
       layer.remove();
     };
   }, [w, h]);
   useLayoutEffect(() => {
+    if (!w) return;
     const sheet = still.current!;
     sheet.width = source.width;
     sheet.height = source.height;
     sheet.getContext("2d")!.drawImage(source, 0, 0);
-    const resized = previous.current.size !== size && previous.current.shot === shot;
-    previous.current = { size, shot };
-    if (resized) {
+    if (settled.current === shot) {
       // Reposition the print without throwing it again.
       last.current = { x, y };
       sheet.hidden = false;
@@ -66,10 +78,19 @@ export function LandingView({ closing, index, source, aim, back }: Props) {
     const replay = !sheet.hidden && shot.aim !== aim;
     sheet.hidden = true;
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let fallbackAnimation: Animation | undefined;
+    const settle = () => {
+      settled.current = shot;
+      const rect = box.current!.getBoundingClientRect();
+      if (rect.width !== w || rect.height !== h) resize([rect.width, rect.height]);
+    };
     const land = (failed: boolean) => {
       sheet.hidden = false;
       last.current = { x, y };
-      if (!failed || reduced) return;
+      if (!failed || reduced) {
+        settle();
+        return;
+      }
       const fallback: Record<Effect, Keyframe[]> = {
         glass: [
           { transform: "scale(.25)", opacity: 0 },
@@ -95,7 +116,11 @@ export function LandingView({ closing, index, source, aim, back }: Props) {
           { transform: "none" },
         ],
       };
-      sheet.animate(fallback[shot.effect], { duration: 520, easing: "cubic-bezier(.2,.72,.25,1)" });
+      fallbackAnimation = sheet.animate(fallback[shot.effect], {
+        duration: 520,
+        easing: "cubic-bezier(.2,.72,.25,1)",
+      });
+      fallbackAnimation.onfinish = settle;
     };
     const play = () => {
       if (!air.current || reduced) return land(true);
@@ -127,10 +152,11 @@ export function LandingView({ closing, index, source, aim, back }: Props) {
     );
     return () => {
       clearTimeout(timer);
+      if (fallbackAnimation) fallbackAnimation.onfinish = null;
       air.current?.stop();
       sheet.getAnimations().forEach((a) => a.cancel());
     };
-  }, [shot, size, w, h, source, aim, width, x, y]);
+  }, [shot, w, h, source, aim, width, x, y]);
   const start = useRef(0);
   const drag = useRef(false);
   return (
@@ -162,8 +188,12 @@ export function LandingView({ closing, index, source, aim, back }: Props) {
         }}
         onPointerUp={(e) => {
           if (e.clientY - start.current > 70) back();
-          else if (e.clientY - start.current < 10)
-            shoot({ effect: shot.effect, aim: { x: e.clientX / w, y: e.clientY / h, power: 0.8 } });
+          else if (e.clientY - start.current < 10) {
+            const rect = e.currentTarget.getBoundingClientRect();
+            const x = (e.clientX - rect.left) / rect.width;
+            const y = (e.clientY - rect.top) / rect.height;
+            shoot({ effect: shot.effect, aim: { x, y, power: 0.8 } });
+          }
         }}
       >
         <canvas ref={desk} />
