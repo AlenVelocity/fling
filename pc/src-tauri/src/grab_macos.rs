@@ -9,9 +9,9 @@
 //!   Privacy & Security, Accessibility. Until then a grab still works, it
 //!   just never finds anything smaller than a window, and a pull always
 //!   brings the clipboard;
-//! - pictures of the screen: macOS's own `screencapture` tool, which needs
-//!   the Screen Recording permission from the same page of System Settings.
-//!   Without it macOS hands back the wallpaper with no windows on it.
+//! - pictures of the screen: the window server again, which needs the Screen
+//!   Recording permission from the same page of System Settings. Without it
+//!   macOS hands back the wallpaper with no windows on it.
 //!
 //! Files in Finder are not looked up yet: pointing at one gives the Finder
 //! window. `Prober` has the same shape as on Windows so that can be added
@@ -21,23 +21,21 @@
 //! asked on one dedicated thread and a slow app only ever delays that.
 //!
 //! macOS measures the desktop in points. Desktop pixels (PROTOCOL.md
-//! section 2) are points times the display's scale factor, 2 on a Retina
-//! screen, which is how `displays.rs` reports the monitors.
+//! section 2) are points times the scale factor of the sharpest display, 2
+//! with a Retina screen, which is how `displays.rs` reports the monitors.
 
 use std::path::PathBuf;
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 
 use tokio::sync::oneshot;
 
-use super::{short, PxRect, Target, What};
+use super::{encode_png_in, nearest, short, Care, Look, PxRect, Seen, Target, What};
 
 /// A picture smaller than this on either side is an icon, not worth taking.
 const SMALLEST_IMAGE: i32 = 64;
 
 enum Job {
-    At { x: i32, y: i32, screen: PxRect, reply: oneshot::Sender<Target> },
+    At { x: i32, y: i32, screen: PxRect, care: Care, reply: oneshot::Sender<Target> },
     Selection { reply: oneshot::Sender<Option<String>> },
 }
 
@@ -58,9 +56,9 @@ impl Prober {
 
     /// What a grab at this point would take. `screen` is the monitor the
     /// point is on, used when there is no window under it.
-    pub async fn at(&self, x: i32, y: i32, screen: PxRect) -> Option<Target> {
+    pub async fn at(&self, x: i32, y: i32, screen: PxRect, care: Care) -> Option<Target> {
         let (reply, answer) = oneshot::channel();
-        self.jobs.send(Job::At { x, y, screen, reply }).ok()?;
+        self.jobs.send(Job::At { x, y, screen, care, reply }).ok()?;
         answer.await.ok()
     }
 
@@ -80,8 +78,8 @@ impl Prober {
 fn run(inbox: mpsc::Receiver<Job>) {
     for job in inbox {
         match job {
-            Job::At { x, y, screen, reply } => {
-                let _ = reply.send(target_at(x, y, screen));
+            Job::At { x, y, screen, care, reply } => {
+                let _ = reply.send(target_at(x, y, screen, care));
             }
             Job::Selection { reply } => {
                 let _ = reply.send(system::selected_text());
@@ -99,11 +97,11 @@ pub fn clipboard_sequence() -> u32 {
 
 /// A rectangle in points, the unit macOS measures the desktop in.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct PtRect {
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
+pub struct PtRect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
 }
 
 impl PtRect {
@@ -122,7 +120,7 @@ impl PtRect {
     }
 }
 
-/// One display: where macOS puts it, and how many pixels it has to a point.
+/// One display: where macOS puts it, and how many desktop pixels a point is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Screen {
     frame: PtRect,
@@ -133,6 +131,7 @@ struct Screen {
 
 /// A window as the window server lists it.
 struct TopWindow {
+    id: i64,
     /// The process that owns it, which is who to ask what is inside.
     pid: i32,
     app: String,
@@ -148,7 +147,7 @@ enum Inside {
     Image { name: String, frame: PtRect },
 }
 
-fn target_at(x: i32, y: i32, screen: PxRect) -> Target {
+fn target_at(x: i32, y: i32, screen: PxRect, care: Care) -> Target {
     let bare = Target { what: What::Screen, rect: screen, label: "This screen".into() };
 
     let screens = system::screens();
@@ -163,20 +162,35 @@ fn target_at(x: i32, y: i32, screen: PxRect) -> Target {
 
     // A link or a picture never reaches outside the window it is shown in.
     let within = |frame: PtRect| frame.pixels(on.scale).intersect(&rect);
-    match system::inside_at(&window, px, py) {
-        Some(Inside::Link { url, frame }) => {
-            if let Some(rect) = within(frame) {
+    let exactly = |x: i32, y: i32| {
+        if !rect.contains(x, y) {
+            return None;
+        }
+        let (at_x, at_y) = (x as f64 / on.scale, y as f64 / on.scale);
+        let inside = system::inside_at(&window, at_x, at_y)?;
+        // Beside the marker another window may be in front of this one.
+        if (at_x, at_y) != (px, py) && !system::top_window_at(at_x, at_y).is_some_and(|top| top.id == window.id) {
+            return None;
+        }
+        match inside {
+            Inside::Link { url, frame } => {
                 let label = crate::throws::host_of(&url);
-                return Target { what: What::Link { url }, rect, label };
+                Some(Target { what: What::Link { url }, rect: within(frame)?, label })
             }
-        }
-        Some(Inside::Image { name, frame }) => {
-            if let Some(rect) = within(frame).filter(|r| r.width() >= SMALLEST_IMAGE && r.height() >= SMALLEST_IMAGE) {
+            Inside::Image { name, frame } => {
+                let rect = within(frame).filter(|r| r.width() >= SMALLEST_IMAGE && r.height() >= SMALLEST_IMAGE)?;
                 let label = if name.trim().is_empty() { "Picture".to_string() } else { short(&name, 60) };
-                return Target { what: What::Image, rect, label };
+                Some(Target { what: What::Image, rect, label })
             }
         }
-        None => {}
+    };
+    let found = match care {
+        Care::Window => None,
+        Care::Point => exactly(x, y),
+        Care::Around(reach) => exactly(x, y).or_else(|| nearest(x, y, reach, exactly)),
+    };
+    if let Some(found) = found {
+        return found;
     }
 
     Target { what: What::Window, rect, label: window_label(&window.app, &window.title) }
@@ -197,11 +211,11 @@ fn window_label(app: &str, title: &str) -> String {
 
 // ----- pictures of the screen ------------------------------------------------
 
-/// How to photograph a rectangle of desktop pixels with a tool that only
-/// takes whole points.
+/// How to photograph a rectangle of desktop pixels when only whole points can be
+/// asked for.
 #[derive(Debug, PartialEq)]
 struct Shot {
-    /// What to ask `screencapture` for: x, y, width, height in points.
+    /// What to ask for: x, y, width, height in points.
     region: [i64; 4],
     /// The pixels wanted, measured from the corner of the picture that
     /// comes back: x, y, width, height.
@@ -213,8 +227,8 @@ fn plan_shot(rect: PxRect, scale: f64, screens: &[Screen]) -> Option<Shot> {
     if rect.width() <= 0 || rect.height() <= 0 || !(scale > 0.0) {
         return None;
     }
-    // `screencapture` leaves out what is off the edge of the desktop, so the
-    // picture starts where the screens do, not where the rectangle does.
+    // What is off the edge of the desktop is left out, so the picture starts where
+    // the screens do, not where the rectangle does.
     let seen = screens
         .iter()
         .filter_map(|s| rect.intersect(&s.frame.pixels(s.scale)))
@@ -242,73 +256,89 @@ fn plan_shot(rect: PxRect, scale: f64, screens: &[Screen]) -> Option<Shot> {
     })
 }
 
-static NEXT_SHOT: AtomicU64 = AtomicU64::new(1);
-
 /// A PNG of what is on screen inside `rect`, pixel for pixel. `scale` is
 /// the scale factor of the display the rectangle is on. Blocks; call it off
 /// the async threads.
+///
+/// What is around the thing that was grabbed is in it as well, so it stays in
+/// memory.
 pub fn capture(rect: PxRect, scale: f64) -> Option<Vec<u8>> {
     let shot = plan_shot(rect, scale, &system::screens())?;
-    let file = std::env::temp_dir().join(format!(
-        "fling-grab-{}-{}.png",
-        std::process::id(),
-        NEXT_SHOT.fetch_add(1, Ordering::Relaxed)
-    ));
-    let [x, y, width, height] = shot.region;
-    // -x: no camera sound. -R: this rectangle of the whole desktop.
-    let done = Command::new("/usr/sbin/screencapture")
-        .args(["-x", "-t", "png", "-R", &format!("{x},{y},{width},{height}")])
-        .arg(&file)
-        .status();
-    let png = match done {
-        Ok(status) if status.success() => std::fs::read(&file).ok(),
-        Ok(status) => {
-            eprintln!("[fling] screencapture ended with {status}");
-            None
-        }
-        Err(e) => {
-            eprintln!("[fling] screencapture could not run: {e}");
-            None
-        }
-    };
-    let _ = std::fs::remove_file(&file);
-    let png = png.filter(|bytes| !bytes.is_empty())?;
-
-    // Nearly always the picture is already exactly the pixels asked for:
-    // windows and whole screens sit on whole points. Only a hand-drawn box
-    // can start or end halfway through one.
-    let [keep_x, keep_y, keep_width, keep_height] = shot.keep;
-    match imagesize::blob_size(&png) {
-        Ok(size) if (size.width, size.height) == (keep_width as usize, keep_height as usize) => Some(png),
-        Ok(size) if size.width >= (keep_x + keep_width) as usize && size.height >= (keep_y + keep_height) as usize => {
-            cut_png(&png, shot.keep).or(Some(png))
-        }
-        // Not the size the arithmetic expects (a display mode that scales in
-        // some other way). The picture is still the right part of the screen.
-        _ => Some(png),
-    }
+    let [x, y, width, height] = shot.region.map(|n| n as f64);
+    let (across, down, pixels) = system::look_under(None, PtRect { x, y, width, height }, (u32::MAX, u32::MAX), true)?;
+    // A monitor that is not as sharp as the sharpest one has fewer pixels to give.
+    let by = (across as f64 / (width * scale), down as f64 / (height * scale));
+    let (width, height, rgba) = piece(&pixels, (across, down), shot.keep, by)?;
+    encode_png_in(width, height, &rgba, system::wide_profile())
 }
 
-/// Cuts a PNG down to `keep` (x, y, width, height). The colour profile is
-/// carried over, or the colours of a wide-gamut screen would come out dull.
-fn cut_png(png: &[u8], keep: [u32; 4]) -> Option<Vec<u8>> {
-    use image::codecs::png::{CompressionType, FilterType, PngDecoder, PngEncoder};
-    use image::{DynamicImage, ImageDecoder, ImageEncoder};
-    use std::io::Cursor;
-
-    let mut decoder = PngDecoder::new(Cursor::new(png)).ok()?;
-    let profile = decoder.icc_profile().ok().flatten();
-    let whole = DynamicImage::from_decoder(decoder).ok()?;
-    let [x, y, width, height] = keep;
-    let cut = whole.crop_imm(x, y, width, height).to_rgba8();
-
-    let mut out = Cursor::new(Vec::new());
-    let mut encoder = PngEncoder::new_with_quality(&mut out, CompressionType::Fast, FilterType::Adaptive);
-    if let Some(profile) = profile {
-        let _ = encoder.set_icc_profile(profile);
+/// Cuts `keep` out of a picture of blue, green, red and one unused, and puts them the
+/// way round a PNG has them. `by` is how many of its pixels one of `keep` is.
+fn piece(pixels: &[u8], (across, down): (u32, u32), keep: [u32; 4], by: (f64, f64)) -> Option<(u32, u32, Vec<u8>)> {
+    let share = |n: u32, by: f64, most: u32| ((n as f64 * by).round() as u32).min(most);
+    let (left, right) = (share(keep[0], by.0, across), share(keep[0] + keep[2], by.0, across));
+    let (top, bottom) = (share(keep[1], by.1, down), share(keep[1] + keep[3], by.1, down));
+    if right <= left || bottom <= top {
+        return None;
     }
-    encoder.write_image(&cut, width, height, image::ExtendedColorType::Rgba8).ok()?;
-    Some(out.into_inner())
+    let row = across as usize * 4;
+    let rgba = pixels
+        .chunks_exact(row)
+        .take(bottom as usize)
+        .skip(top as usize)
+        .flat_map(|line| line[left as usize * 4..right as usize * 4].chunks_exact(4))
+        .flat_map(|p| [p[2], p[1], p[0], 255])
+        .collect();
+    Some((right - left, bottom - top, rgba))
+}
+
+// ----- a whole monitor, for a landing ----------------------------------------
+
+/// Whether the person has allowed Fling to see other apps' windows. Never asks.
+pub fn can_see() -> bool {
+    system::may_look()
+}
+
+/// Has macOS ask, the first time, and puts Fling on the list in System Settings.
+#[allow(dead_code)] // the tests on Windows compile this file too
+pub fn ask_to_see() {
+    system::ask_to_look();
+}
+
+/// Whether the person has allowed Fling to look inside other apps. Never asks.
+pub fn can_reach() -> bool {
+    system::allowed()
+}
+
+/// Has macOS ask for that, with a window of its own.
+#[allow(dead_code)]
+pub fn ask_to_reach() {
+    system::ask_to_reach();
+}
+
+/// Where the largest window of an app is, and whether that app is in front.
+#[allow(dead_code)]
+pub fn window_of(app: &str) -> Option<(PtRect, bool)> {
+    system::window_of(app)
+}
+
+/// What is on a monitor under Fling's overlay. Blocks; call it off the async
+/// threads.
+pub fn see(look: Look) -> Option<Seen> {
+    if !can_see() {
+        return None;
+    }
+    let scale = look.scale;
+    let screen = PtRect {
+        x: look.screen.left as f64 / scale,
+        y: look.screen.top as f64 / scale,
+        width: look.screen.width() as f64 / scale,
+        height: look.screen.height() as f64 / scale,
+    };
+    let (windows, overlay) = system::windows_on(screen);
+    let windows = windows.iter().map(|w| w.pixels(scale)).collect();
+    let (width, height, pixels) = system::look_under(overlay, screen, look.most, look.wide)?;
+    Some(Seen { width, height, pixels, windows, round: system::roundness() })
 }
 
 // ----- asking macOS ----------------------------------------------------------
@@ -316,23 +346,24 @@ fn cut_png(png: &[u8], keep: [u32; 4]) -> Option<Vec<u8>> {
 #[cfg(target_os = "macos")]
 mod system {
     use std::collections::HashSet;
-    use std::ffi::c_void;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::ffi::{c_char, c_void};
     use std::sync::Mutex;
 
     use core_foundation::array::CFArray;
     use core_foundation::base::{CFType, CFTypeRef, TCFType};
     use core_foundation::boolean::CFBoolean;
+    use core_foundation::data::{CFData, CFDataRef};
     use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
     use core_foundation::number::CFNumber;
     use core_foundation::string::{CFString, CFStringRef};
     use core_foundation::url::CFURL;
+    use core_graphics::access::ScreenCaptureAccess;
     use core_graphics::display::CGDisplay;
     use core_graphics::geometry::{CGPoint, CGRect, CGSize};
     use core_graphics::window::{
         copy_window_info, kCGNullWindowID, kCGWindowAlpha, kCGWindowBounds, kCGWindowLayer,
-        kCGWindowListExcludeDesktopElements, kCGWindowListOptionOnScreenOnly, kCGWindowName, kCGWindowOwnerName,
-        kCGWindowOwnerPID,
+        kCGWindowListExcludeDesktopElements, kCGWindowListOptionOnScreenBelowWindow, kCGWindowListOptionOnScreenOnly,
+        kCGWindowName, kCGWindowNumber, kCGWindowOwnerName, kCGWindowOwnerPID,
     };
 
     use super::{Inside, PtRect, Screen, TopWindow};
@@ -351,7 +382,8 @@ mod system {
         let Ok(ids) = CGDisplay::active_displays() else {
             return Vec::new();
         };
-        ids.into_iter()
+        let mut screens: Vec<Screen> = ids
+            .into_iter()
             .map(|id| {
                 let display = CGDisplay::new(id);
                 let bounds = display.bounds();
@@ -364,7 +396,10 @@ mod system {
                     .unwrap_or(1.0);
                 Screen { frame: from_cg(bounds), scale }
             })
-            .collect()
+            .collect();
+        let sharpest = screens.iter().map(|s| s.scale).fold(1.0, f64::max);
+        screens.iter_mut().for_each(|s| s.scale = sharpest);
+        screens
     }
 
     /// The frontmost ordinary window that covers a point. `None` over bare
@@ -404,6 +439,7 @@ mod system {
                 continue;
             }
             return Some(TopWindow {
+                id: number(&window, unsafe { kCGWindowNumber }).unwrap_or(-1.0) as i64,
                 pid: pid as i32,
                 app: string(&window, unsafe { kCGWindowOwnerName }).unwrap_or_default(),
                 title: string(&window, unsafe { kCGWindowName }).unwrap_or_default(),
@@ -411,6 +447,212 @@ mod system {
             });
         }
         None
+    }
+
+    /// Where the largest window of the app with this identifier is, and whether
+    /// the front window on the desktop is one of its own. Fling's do not count.
+    pub fn window_of(app: &str) -> Option<(PtRect, bool)> {
+        let list = copy_window_info(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID)?;
+        let own_pid = std::process::id() as i32;
+        let mut known: Vec<(i32, bool)> = Vec::new();
+        let mut front = None;
+        let mut largest: Option<PtRect> = None;
+        for entry in list.iter() {
+            let window: CFDictionary = unsafe { CFDictionary::wrap_under_get_rule(*entry as CFDictionaryRef) };
+            let pid = number(&window, unsafe { kCGWindowOwnerPID }).unwrap_or(-1.0) as i32;
+            if number(&window, unsafe { kCGWindowLayer }) != Some(0.0) || pid == own_pid {
+                continue;
+            }
+            let is_it = match known.iter().find(|(seen, _)| *seen == pid) {
+                Some((_, is_it)) => *is_it,
+                None => {
+                    let is_it = identifier(pid).as_deref() == Some(app);
+                    known.push((pid, is_it));
+                    is_it
+                }
+            };
+            front.get_or_insert(is_it);
+            if !is_it {
+                continue;
+            }
+            let frame = value(&window, unsafe { kCGWindowBounds })
+                .and_then(|bounds| bounds.downcast::<CFDictionary>())
+                .and_then(|bounds| CGRect::from_dict_representation(&bounds))
+                .map(from_cg);
+            if let Some(frame) = frame {
+                if largest.is_none_or(|l| frame.width * frame.height > l.width * l.height) {
+                    largest = Some(frame);
+                }
+            }
+        }
+        largest.map(|frame| (frame, front == Some(true)))
+    }
+
+    /// The identifier of a running app, for example "com.apple.finder".
+    fn identifier(pid: i32) -> Option<String> {
+        use objc2::runtime::AnyObject;
+        use objc2::{class, msg_send};
+
+        objc2::rc::autoreleasepool(|_| unsafe {
+            let app: *mut AnyObject = msg_send![class!(NSRunningApplication), runningApplicationWithProcessIdentifier: pid];
+            if app.is_null() {
+                return None;
+            }
+            let name: *mut AnyObject = msg_send![app, bundleIdentifier];
+            if name.is_null() {
+                return None;
+            }
+            let text: *const c_char = msg_send![name, UTF8String];
+            (!text.is_null()).then(|| std::ffi::CStr::from_ptr(text).to_string_lossy().into_owned())
+        })
+    }
+
+    // ----- the picture under the overlay: the window server ----------------
+
+    pub fn may_look() -> bool {
+        ScreenCaptureAccess.preflight()
+    }
+
+    pub fn ask_to_look() {
+        ScreenCaptureAccess.request();
+    }
+
+    /// The windows on a screen, the front one first, and the number of Fling's
+    /// overlay there. The menu bar, the Dock and menus are left out: they are not
+    /// things that lie on the desktop.
+    pub fn windows_on(screen: PtRect) -> (Vec<PtRect>, Option<u32>) {
+        let mut windows = Vec::new();
+        let mut overlay = None;
+        let all = kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements;
+        let Some(list) = copy_window_info(all, kCGNullWindowID) else {
+            return (windows, overlay);
+        };
+        let own_pid = std::process::id() as f64;
+        for entry in list.iter() {
+            let window: CFDictionary = unsafe { CFDictionary::wrap_under_get_rule(*entry as CFDictionaryRef) };
+            let layer = number(&window, unsafe { kCGWindowLayer }).unwrap_or(-1.0);
+            let own = number(&window, unsafe { kCGWindowOwnerPID }) == Some(own_pid);
+            let Some(frame) = value(&window, unsafe { kCGWindowBounds })
+                .and_then(|bounds| bounds.downcast::<CFDictionary>())
+                .and_then(|bounds| CGRect::from_dict_representation(&bounds))
+                .map(from_cg)
+            else {
+                continue;
+            };
+            let across = (frame.x + frame.width).min(screen.x + screen.width) - frame.x.max(screen.x);
+            let down = (frame.y + frame.height).min(screen.y + screen.height) - frame.y.max(screen.y);
+            if across <= 0.0 || down <= 0.0 {
+                continue;
+            }
+            if own && layer == OVERLAY_LAYER {
+                overlay = number(&window, unsafe { kCGWindowNumber }).map(|n| n as u32);
+            } else if (0.0..DOCK_LAYER).contains(&layer) && number(&window, unsafe { kCGWindowAlpha }).unwrap_or(1.0) > 0.4 {
+                windows.push(frame);
+            }
+        }
+        (windows, overlay)
+    }
+
+    /// Where overlay.rs puts the overlay, and where the Dock is.
+    const OVERLAY_LAYER: f64 = 25.0;
+    const DOCK_LAYER: f64 = 20.0;
+
+    type Raw = *mut c_void;
+    type Shoot = unsafe extern "C" fn(CGRect, u32, u32, u32) -> Raw;
+
+    unsafe extern "C" {
+        fn dlsym(library: Raw, name: *const c_char) -> Raw;
+        fn sysctlbyname(name: *const c_char, old: *mut c_void, size: *mut usize, new: *mut c_void, length: usize) -> i32;
+
+        fn CGImageGetWidth(image: Raw) -> usize;
+        fn CGImageGetHeight(image: Raw) -> usize;
+        fn CGImageRelease(image: Raw);
+        fn CGColorSpaceCreateWithName(name: CFStringRef) -> Raw;
+        fn CGColorSpaceRelease(space: Raw);
+        fn CGColorSpaceCopyICCData(space: Raw) -> CFDataRef;
+        fn CGBitmapContextCreate(data: Raw, width: usize, height: usize, bits: usize, row: usize, space: Raw, info: u32) -> Raw;
+        fn CGContextSetInterpolationQuality(context: Raw, quality: i32);
+        fn CGContextDrawImage(context: Raw, rect: CGRect, image: Raw);
+        fn CGContextRelease(context: Raw);
+        static kCGColorSpaceSRGB: CFStringRef;
+        static kCGColorSpaceDisplayP3: CFStringRef;
+    }
+
+    /// Apple calls this the old way, and has kept it. Should it ever go, Fling
+    /// still starts, and things land without a still. The new way hands over its
+    /// first picture several times later.
+    fn shoot() -> Option<Shoot> {
+        const ANYWHERE: Raw = -2isize as Raw;
+        let found = unsafe { dlsym(ANYWHERE, c"CGWindowListCreateImage".as_ptr()) };
+        (!found.is_null()).then(|| unsafe { std::mem::transmute::<Raw, Shoot>(found) })
+    }
+
+    /// The pixels of `screen`, as if nothing from the overlay up were there: blue,
+    /// green, red and one unused. In a known set of colours, or the page would
+    /// show them a little differently from the screen itself.
+    ///
+    /// Without an overlay it is everything.
+    pub fn look_under(overlay: Option<u32>, screen: PtRect, most: (u32, u32), wide: bool) -> Option<(u32, u32, Vec<u8>)> {
+        const BEST_RESOLUTION: u32 = 1 << 3;
+        const BLUE_FIRST: u32 = 6 | 2 << 12; // no alpha, 32 bits, little end first
+        const EXACT: i32 = 1;
+        const SMOOTH: i32 = 4;
+
+        let bounds = CGRect::new(&CGPoint::new(screen.x, screen.y), &CGSize::new(screen.width, screen.height));
+        let (which, window) = match overlay {
+            Some(number) => (kCGWindowListOptionOnScreenBelowWindow, number),
+            None => (kCGWindowListOptionOnScreenOnly, kCGNullWindowID),
+        };
+        unsafe {
+            let image = shoot()?(bounds, which, window, BEST_RESOLUTION);
+            if image.is_null() {
+                return None;
+            }
+            let (across, down) = (CGImageGetWidth(image), CGImageGetHeight(image));
+            let (width, height) = (across.min(most.0 as usize), down.min(most.1 as usize));
+            let mut pixels = vec![0u8; width * height * 4];
+            let space = CGColorSpaceCreateWithName(if wide { kCGColorSpaceDisplayP3 } else { kCGColorSpaceSRGB });
+            let context = CGBitmapContextCreate(pixels.as_mut_ptr() as Raw, width, height, 8, width * 4, space, BLUE_FIRST);
+            let drawn = !context.is_null();
+            if drawn {
+                CGContextSetInterpolationQuality(context, if (width, height) == (across, down) { EXACT } else { SMOOTH });
+                let all = CGRect::new(&CGPoint::new(0.0, 0.0), &CGSize::new(width as f64, height as f64));
+                CGContextDrawImage(context, all, image);
+                CGContextRelease(context);
+            }
+            CGColorSpaceRelease(space);
+            CGImageRelease(image);
+            drawn.then_some((width as u32, height as u32, pixels))
+        }
+    }
+
+    /// What Display P3 is, for whoever is given pixels in its colours. It has all
+    /// that the screen of a Mac can show.
+    pub fn wide_profile() -> Option<Vec<u8>> {
+        unsafe {
+            let space = CGColorSpaceCreateWithName(kCGColorSpaceDisplayP3);
+            if space.is_null() {
+                return None;
+            }
+            let data = CGColorSpaceCopyICCData(space);
+            CGColorSpaceRelease(space);
+            (!data.is_null()).then(|| CFData::wrap_under_create_rule(data).bytes().to_vec())
+        }
+    }
+
+    /// How round the corners of a window are. macOS does not say, and since 26 it
+    /// depends on the window; this is what one with a plain title bar has.
+    pub fn roundness() -> f64 {
+        let mut text = [0u8; 32];
+        let mut size = text.len();
+        let read = unsafe {
+            sysctlbyname(c"kern.osproductversion".as_ptr(), text.as_mut_ptr() as Raw, &mut size, std::ptr::null_mut(), 0)
+        };
+        let version = std::str::from_utf8(&text).ok().and_then(|t| t.split('.').next()?.trim_end_matches('\0').parse::<u32>().ok());
+        match version {
+            Some(major) if read == 0 && major >= 26 => 16.0,
+            _ => 10.0,
+        }
     }
 
     fn from_cg(r: CGRect) -> PtRect {
@@ -488,23 +730,19 @@ mod system {
         fn proc_pidpath(pid: i32, buffer: *mut c_void, size: u32) -> i32;
     }
 
-    /// Whether the person has let Fling use Accessibility. The first time
-    /// the answer is no, macOS is asked to show its own explanation with a
-    /// button that opens the right page of System Settings; without that
-    /// nobody would know there is a switch to flip. Once per run, so it
-    /// cannot nag.
-    fn allowed() -> bool {
-        static ASKED: AtomicBool = AtomicBool::new(false);
+    /// Whether the person has let Fling use Accessibility. Never asks: that is
+    /// permit.rs.
+    pub fn allowed() -> bool {
+        unsafe { AXIsProcessTrusted() != 0 }
+    }
+
+    /// Has macOS show its own explanation, with a button that opens the right page
+    /// of System Settings, and puts Fling on the list there.
+    pub fn ask_to_reach() {
         unsafe {
-            if AXIsProcessTrusted() != 0 {
-                return true;
-            }
-            if !ASKED.swap(true, Ordering::Relaxed) {
-                let prompt = CFString::wrap_under_get_rule(kAXTrustedCheckOptionPrompt);
-                let options = CFDictionary::from_CFType_pairs(&[(prompt.as_CFType(), CFBoolean::true_value().as_CFType())]);
-                AXIsProcessTrustedWithOptions(options.as_concrete_TypeRef());
-            }
-            false
+            let prompt = CFString::wrap_under_get_rule(kAXTrustedCheckOptionPrompt);
+            let options = CFDictionary::from_CFType_pairs(&[(prompt.as_CFType(), CFBoolean::true_value().as_CFType())]);
+            AXIsProcessTrustedWithOptions(options.as_concrete_TypeRef());
         }
     }
 
@@ -712,7 +950,39 @@ mod system {
 /// (see `grab.rs`). They are never run.
 #[cfg(not(target_os = "macos"))]
 mod system {
-    use super::{Inside, Screen, TopWindow};
+    use super::{Inside, PtRect, Screen, TopWindow};
+
+    pub fn may_look() -> bool {
+        false
+    }
+
+    pub fn ask_to_look() {}
+
+    pub fn allowed() -> bool {
+        false
+    }
+
+    pub fn ask_to_reach() {}
+
+    pub fn window_of(_app: &str) -> Option<(PtRect, bool)> {
+        None
+    }
+
+    pub fn windows_on(_screen: PtRect) -> (Vec<PtRect>, Option<u32>) {
+        (Vec::new(), None)
+    }
+
+    pub fn look_under(_overlay: Option<u32>, _screen: PtRect, _most: (u32, u32), _wide: bool) -> Option<(u32, u32, Vec<u8>)> {
+        None
+    }
+
+    pub fn wide_profile() -> Option<Vec<u8>> {
+        None
+    }
+
+    pub fn roundness() -> f64 {
+        0.0
+    }
 
     pub fn screens() -> Vec<Screen> {
         Vec::new()
@@ -737,6 +1007,7 @@ mod system {
 
 #[cfg(test)]
 mod tests {
+    use super::super::cut_png;
     use super::*;
 
     fn retina() -> Vec<Screen> {
@@ -778,6 +1049,18 @@ mod tests {
         assert_eq!(window_label("Notes", "Notes"), "Notes");
         assert_eq!(window_label("", "Untitled"), "Untitled");
         assert_eq!(window_label(" ", ""), "Window");
+    }
+
+    #[test]
+    fn a_piece_comes_out_the_right_way_round() {
+        // Four by two pixels. Each says where it is: blue the column, green the row.
+        let pixels: Vec<u8> = (0..2).flat_map(|y| (0..4).flat_map(move |x| [x, y, 9, 0])).collect();
+        let (width, height, rgba) = piece(&pixels, (4, 2), [1, 1, 2, 1], (1.0, 1.0)).unwrap();
+        assert_eq!((width, height, rgba), (2, 1, vec![9, 1, 1, 255, 9, 1, 2, 255]));
+        // Asked for in the pixels of a monitor that is twice as sharp.
+        let (width, height, rgba) = piece(&pixels, (4, 2), [4, 0, 4, 2], (0.5, 0.5)).unwrap();
+        assert_eq!((width, height, rgba), (2, 1, vec![9, 0, 2, 255, 9, 0, 3, 255]));
+        assert_eq!(piece(&pixels, (4, 2), [4, 0, 4, 2], (1.0, 1.0)), None);
     }
 
     #[test]

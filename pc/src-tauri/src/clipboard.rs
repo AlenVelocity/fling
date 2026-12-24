@@ -4,8 +4,17 @@
 
 use std::io::Cursor;
 use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use arboard::Clipboard;
+
+/// One at a time: macOS turns away the second of two threads that write to the
+/// clipboard at once, and that throw would look like it had failed.
+static TURN: Mutex<()> = Mutex::new(());
+
+fn turn() -> MutexGuard<'static, ()> {
+    TURN.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// What a pull found. The order of the checks is PROTOCOL.md section 5:
 /// copied files, then text, then a bitmap.
@@ -19,6 +28,7 @@ pub enum Content {
 }
 
 pub fn read() -> Content {
+    let _turn = turn();
     let mut clipboard = match Clipboard::new() {
         Ok(c) => c,
         Err(e) => {
@@ -59,6 +69,7 @@ fn encode_png(width: u32, height: u32, rgba: Vec<u8>) -> Option<Vec<u8>> {
 }
 
 pub fn write_text(text: &str) -> Result<(), String> {
+    let _turn = turn();
     let mut clipboard = Clipboard::new().map_err(|e| e.to_string())?;
     clipboard.set_text(text).map_err(|e| e.to_string())
 }

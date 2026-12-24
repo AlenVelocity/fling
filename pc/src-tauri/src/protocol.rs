@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::settings::LandingStyle;
+
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const SERVICE_TYPE: &str = "_fling._tcp.local.";
 pub const DEFAULT_PORT: u16 = 47800;
@@ -16,6 +18,16 @@ pub const CHUNK_SIZE: usize = 256 * 1024;
 /// Largest binary frame the PC accepts. The spec caps senders at 1 MiB; the
 /// extra room keeps a slightly generous client from being cut off.
 pub const MAX_BINARY_FRAME: usize = 4 * 1024 * 1024;
+
+/// What a `thumb` has to start with, and how long it may be.
+const THUMB_PREFIX: &str = "data:image/jpeg;base64,";
+const MAX_THUMB: usize = 64 * 1024;
+
+/// How many pictures of what is inside a folder may bring.
+const MOST_PEEKS: usize = 3;
+
+/// What this app understands beyond the first version of the protocol.
+pub const FEATURES: [&str; 2] = ["folder", "landing"];
 
 pub const PAIRING_SECONDS: u64 = 120;
 pub const PAIRING_ATTEMPTS: u32 = 5;
@@ -53,8 +65,39 @@ pub struct Display {
 pub enum Item {
     Text { text: String },
     Url { url: String },
-    Image { name: String, mime: String, size: u64 },
-    File { name: String, mime: String, size: u64 },
+    Image {
+        name: String,
+        mime: String,
+        size: u64,
+        /// A small picture of it, as a `data:` address. See `thumb`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        thumb: Option<String>,
+    },
+    File {
+        name: String,
+        mime: String,
+        size: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        thumb: Option<String>,
+    },
+    /// A folder, or an album of photos. Its files follow one by one.
+    Folder {
+        name: String,
+        count: u64,
+        size: u64,
+        /// Small pictures of what is inside.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        peek: Vec<String>,
+    },
+}
+
+/// A small picture from the phone, if it is what PROTOCOL.md allows. It ends
+/// up in a page, so anything else is left out.
+fn small_picture(address: &str) -> Option<&str> {
+    let bytes = address.strip_prefix(THUMB_PREFIX)?;
+    let fits = address.len() <= MAX_THUMB && !bytes.is_empty();
+    let plain = bytes.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='));
+    (fits && plain).then_some(address)
 }
 
 impl Item {
@@ -64,6 +107,27 @@ impl Item {
             Item::Image { size, .. } | Item::File { size, .. } => Some(*size),
             _ => None,
         }
+    }
+
+    /// Bytes follow it, so nothing else with bytes can start before its end.
+    pub fn is_transfer(&self) -> bool {
+        matches!(self, Item::Image { .. } | Item::File { .. } | Item::Folder { .. })
+    }
+
+    /// The small pictures of what is inside a folder.
+    pub fn peek(&self) -> Vec<String> {
+        let Item::Folder { peek, .. } = self else {
+            return Vec::new();
+        };
+        peek.iter().filter_map(|p| small_picture(p)).take(MOST_PEEKS).map(str::to_string).collect()
+    }
+
+    /// The small picture that came with it.
+    pub fn thumb(&self) -> Option<&str> {
+        let (Item::Image { thumb, .. } | Item::File { thumb, .. }) = self else {
+            return None;
+        };
+        small_picture(thumb.as_deref()?)
     }
 }
 
@@ -102,7 +166,32 @@ pub enum ClientMsg {
     },
     ThrowEnd {
         id: String,
+        /// Of the bytes of an image or a file.
+        #[serde(default)]
         sha256: String,
+        /// How many files of a folder were sent.
+        #[serde(default)]
+        files: Option<u64>,
+    },
+    /// The next file of the folder being thrown.
+    FolderFile {
+        id: String,
+        path: String,
+        size: u64,
+    },
+    FolderFileEnd {
+        id: String,
+        sha256: String,
+    },
+    SetLanding {
+        landing: String,
+        /// Play it once as well, with a sample.
+        #[serde(default, rename = "try")]
+        rehearse: bool,
+        #[serde(default)]
+        aim: Option<Point>,
+        #[serde(default)]
+        speed: Option<f64>,
     },
     ThrowCancel {
         id: String,
@@ -144,6 +233,8 @@ pub enum ServerMsg {
     },
     AuthOk {
         displays: Vec<Display>,
+        features: [&'static str; 2],
+        landing: LandingStyle,
     },
     AuthFailed {
         reason: &'static str,
@@ -154,6 +245,8 @@ pub enum ServerMsg {
     PairOk {
         token: String,
         displays: Vec<Display>,
+        features: [&'static str; 2],
+        landing: LandingStyle,
     },
     PairFailed {
         reason: &'static str,
@@ -195,6 +288,9 @@ pub enum ServerMsg {
     GrabTarget {
         kind: &'static str,
         label: String,
+    },
+    Landing {
+        landing: LandingStyle,
     },
     Error {
         code: &'static str,
@@ -282,6 +378,63 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(m, ClientMsg::Throw { aim: None, .. }));
+    }
+
+    #[test]
+    fn a_thumb_is_optional_and_checked() {
+        let image = |thumb: Option<&str>| Item::Image {
+            name: "a.jpg".into(),
+            mime: "image/jpeg".into(),
+            size: 1,
+            thumb: thumb.map(str::to_string),
+        };
+        let without: Item = serde_json::from_str(r#"{"kind":"image","name":"a.jpg","mime":"image/jpeg","size":1}"#).unwrap();
+        assert_eq!(without, image(None));
+        assert_eq!(serde_json::to_string(&without).unwrap(), r#"{"kind":"image","name":"a.jpg","mime":"image/jpeg","size":1}"#);
+
+        assert_eq!(image(Some("data:image/jpeg;base64,/9j/4AA=")).thumb(), Some("data:image/jpeg;base64,/9j/4AA="));
+        assert_eq!(image(Some("data:image/svg+xml;base64,AAAA")).thumb(), None);
+        assert_eq!(image(Some("data:image/jpeg;base64,\"><script>")).thumb(), None);
+        assert_eq!(image(Some("https://example.com/a.jpg")).thumb(), None);
+        assert_eq!(image(Some("data:image/jpeg;base64,")).thumb(), None);
+        assert_eq!(image(Some(&format!("data:image/jpeg;base64,{}", "A".repeat(MAX_THUMB)))).thumb(), None);
+    }
+
+    #[test]
+    fn reads_a_folder_and_what_is_in_it() {
+        let m: ClientMsg = serde_json::from_str(
+            r#"{ "type": "throw", "id": "t8", "aim": null, "speed": 0.7,
+                 "item": { "kind": "folder", "name": "Lisbon", "count": 214, "size": 1812390213,
+                           "peek": ["data:image/jpeg;base64,AAAA", "https://example.com/a.jpg", "data:image/jpeg;base64,BBBB",
+                                    "data:image/jpeg;base64,CCCC", "data:image/jpeg;base64,DDDD"] } }"#,
+        )
+        .unwrap();
+        let ClientMsg::Throw { item, .. } = m else { panic!("not a throw") };
+        assert!(item.is_transfer());
+        assert_eq!(item.blob_size(), None);
+        assert_eq!(item.peek(), ["data:image/jpeg;base64,AAAA", "data:image/jpeg;base64,BBBB", "data:image/jpeg;base64,CCCC"]);
+
+        let m: ClientMsg =
+            serde_json::from_str(r#"{ "type": "folder_file", "id": "t8", "path": "Day 2/IMG_2041.jpg", "size": 3120443 }"#).unwrap();
+        assert!(matches!(m, ClientMsg::FolderFile { size: 3120443, .. }));
+        let m: ClientMsg = serde_json::from_str(r#"{ "type": "folder_file_end", "id": "t8", "sha256": "ab" }"#).unwrap();
+        assert!(matches!(m, ClientMsg::FolderFileEnd { .. }));
+        let m: ClientMsg = serde_json::from_str(r#"{ "type": "throw_end", "id": "t8", "files": 213 }"#).unwrap();
+        assert!(matches!(m, ClientMsg::ThrowEnd { files: Some(213), .. }));
+        let m: ClientMsg = serde_json::from_str(r#"{ "type": "throw_end", "id": "t7", "sha256": "ab" }"#).unwrap();
+        assert!(matches!(m, ClientMsg::ThrowEnd { files: None, .. }));
+    }
+
+    #[test]
+    fn says_how_things_land() {
+        let json = ServerMsg::AuthOk { displays: vec![], features: FEATURES, landing: LandingStyle::Silk }.to_json();
+        assert_eq!(json, r#"{"type":"auth_ok","displays":[],"features":["folder","landing"],"landing":"silk"}"#);
+        let m: ClientMsg = serde_json::from_str(r#"{"type":"set_landing","landing":"flock"}"#).unwrap();
+        assert!(matches!(m, ClientMsg::SetLanding { rehearse: false, aim: None, .. }));
+        let m: ClientMsg = serde_json::from_str(r#"{"type":"set_landing","landing":"flock","try":true,"aim":null,"speed":0.6}"#).unwrap();
+        assert!(matches!(m, ClientMsg::SetLanding { rehearse: true, speed: Some(0.6), .. }));
+        let json = ServerMsg::Landing { landing: LandingStyle::Flock }.to_json();
+        assert_eq!(json, r#"{"type":"landing","landing":"flock"}"#);
     }
 
     #[test]

@@ -7,6 +7,7 @@
 //! records itself and then checks for the other.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -15,12 +16,20 @@ use tauri_plugin_opener::OpenerExt;
 use crate::displays;
 use crate::overlay::{self, CssRect};
 use crate::protocol::{Item, Point, ServerMsg};
+use crate::settings::LandingStyle;
 use crate::state::{lock, Out, OutTx, Shared, Stored, ThrowState};
 use crate::{clipboard, preview, storage};
+
+/// How hard a sample is thrown when nobody threw it.
+pub const REHEARSED_AT: f64 = 0.6;
 
 /// If the overlay never reports a landing (page crashed, display unplugged),
 /// carry on as if it had after this long.
 const LANDING_FALLBACK: Duration = Duration::from_millis(2500);
+
+/// The same for the window of a picture. Other throws may keep the page busy for
+/// a good while first, so this is long.
+const PREVIEW_FALLBACK: Duration = Duration::from_secs(12);
 
 /// Throw ids are only unique per connection, so the PC adds the connection.
 pub fn key(conn: u64, id: &str) -> String {
@@ -33,12 +42,24 @@ struct Incoming<'a> {
     kind: &'static str,
     title: String,
     subtitle: String,
+    /// The words of a text, or the whole of a link.
+    text: String,
+    /// How many bytes are to come.
+    size: u64,
     x: f64,
     y: f64,
-    /// Where the person sits, as an x inside this display's overlay. The
-    /// card comes in over the bottom edge from that side.
+    /// Where the person sits, as an x inside this display's overlay. A throw
+    /// comes in over the bottom edge from that side.
     origin_x: f64,
     speed: f64,
+    /// A small picture of what is coming, if the phone sent one.
+    thumb: Option<String>,
+    /// Small pictures of what is in a folder.
+    peek: Vec<String>,
+    /// The way it should arrive.
+    landing: LandingStyle,
+    /// Where pictures lie already that have a window of their own.
+    taken: Vec<CssRect>,
 }
 
 #[derive(Clone, Serialize)]
@@ -56,12 +77,10 @@ struct Settled<'a> {
     action: &'static str,
     title: Option<String>,
     subtitle: String,
-    /// The stored file, for the toast's "show in folder".
+    /// The stored file, for "show in folder".
     path: Option<String>,
-    /// Where the preview window will sit, so the card can grow into its
-    /// place, and the label of that window so the page can ask for it to be
-    /// shown once it has.
-    rect: Option<CssRect>,
+    /// The window that takes over from a picture. The page says when, and where
+    /// the picture lies then.
     preview: Option<String>,
 }
 
@@ -82,9 +101,13 @@ pub async fn begin(
     let origin_x = seat_x(&all, landing.display);
 
     let (kind, title, subtitle) = describe(&item);
+    let (text, size) = contents(&item);
+    let taken = all.iter().find(|d| d.id == landing.display).map(|d| preview::places(ctx, d)).unwrap_or_default();
+    let thumb = item.thumb().map(str::to_string);
+    let peek = item.peek();
     lock(&ctx.throws).insert(
         key.clone(),
-        ThrowState { out, id: id.to_string(), item, landing, landed: false, stored: None },
+        ThrowState { out, id: id.to_string(), item, landing, rect: None, landed: false, stored: None },
     );
 
     overlay::send(
@@ -96,10 +119,16 @@ pub async fn begin(
             kind,
             title,
             subtitle,
+            text,
+            size,
             x: landing.local.x,
             y: landing.local.y,
             origin_x,
             speed: if speed.is_finite() { speed.clamp(0.0, 1.0) } else { 0.0 },
+            thumb,
+            peek,
+            landing: ctx.landing(),
+            taken,
         },
     )
     .await;
@@ -107,17 +136,44 @@ pub async fn begin(
     let (ctx, fallback_key) = (ctx.clone(), key.clone());
     tokio::spawn(async move {
         tokio::time::sleep(LANDING_FALLBACK).await;
-        on_landed(&ctx, &fallback_key).await;
+        on_landed(&ctx, &fallback_key, None).await;
     });
 
     Some(key)
+}
+
+/// Plays the chosen landing once with a sample. It carries nothing, so there is
+/// no throw to keep: its page takes it off the screen again by itself.
+pub async fn rehearse(ctx: &Shared, aim: Option<Point>, speed: f64) {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let all = ctx.displays();
+    let Some(landing) = displays::resolve(aim, &all) else {
+        return;
+    };
+    let sample = Incoming {
+        key: &format!("sample:{}", NEXT.fetch_add(1, Ordering::Relaxed)),
+        kind: "sample",
+        title: String::new(),
+        subtitle: String::new(),
+        text: String::new(),
+        size: 0,
+        x: landing.local.x,
+        y: landing.local.y,
+        origin_x: seat_x(&all, landing.display),
+        speed: if speed.is_finite() { speed.clamp(0.0, 1.0) } else { 0.0 },
+        thumb: None,
+        peek: Vec::new(),
+        landing: ctx.landing(),
+        taken: Vec::new(),
+    };
+    overlay::send(ctx, landing.display, "incoming", sample).await;
 }
 
 /// The person is assumed to sit in front of the middle of the whole desk.
 /// This is that middle, as an x coordinate inside one display's overlay, so
 /// a throw at the left monitor comes in from its right and the other way
 /// round.
-fn seat_x(displays: &[crate::protocol::Display], display: u32) -> f64 {
+pub fn seat_x(displays: &[crate::protocol::Display], display: u32) -> f64 {
     let left = displays.iter().map(|d| d.x as f64).fold(f64::INFINITY, f64::min);
     let right = displays.iter().map(|d| d.x as f64 + d.width as f64).fold(f64::NEG_INFINITY, f64::max);
     match displays.iter().find(|d| d.id == display) {
@@ -126,16 +182,38 @@ fn seat_x(displays: &[crate::protocol::Display], display: u32) -> f64 {
     }
 }
 
-/// What the card says while it is in the air.
-fn describe(item: &Item) -> (&'static str, String, String) {
+/// What is printed about an item: its kind, its title, and a smaller line.
+pub fn describe(item: &Item) -> (&'static str, String, String) {
     match item {
-        Item::Text { text } => ("text", snippet(text, 140), "Text".to_string()),
+        Item::Text { text } => ("text", snippet(text, 140), String::new()),
         Item::Url { url } => {
             let (host, rest) = split_url(url);
             ("url", host, rest)
         }
         Item::Image { name, size, .. } => ("image", storage::safe_name(name), storage::human_size(*size)),
         Item::File { name, size, .. } => ("file", storage::safe_name(name), storage::human_size(*size)),
+        Item::Folder { name, count, size, .. } => ("folder", storage::safe_name(name), folder_line(*count, *size)),
+    }
+}
+
+/// The most of a text that is sent along to be shown. No sheet has room for more.
+const SHOWN_TEXT: usize = 1500;
+
+/// The words of an item, with their line breaks, and how many bytes will follow.
+pub fn contents(item: &Item) -> (String, u64) {
+    match item {
+        Item::Text { text } => (text.chars().take(SHOWN_TEXT).collect(), 0),
+        Item::Url { url } => (url.chars().take(SHOWN_TEXT).collect(), 0),
+        Item::Image { size, .. } | Item::File { size, .. } | Item::Folder { size, .. } => (String::new(), *size),
+    }
+}
+
+/// "1,204 files, 1.80 GB".
+pub fn folder_line(count: u64, size: u64) -> String {
+    match count {
+        0 => "Empty".to_string(),
+        1 => format!("1 file, {}", storage::human_size(size)),
+        _ => format!("{} files, {}", storage::thousands(count), storage::human_size(size)),
     }
 }
 
@@ -176,13 +254,16 @@ pub async fn progress(ctx: &Shared, key: &str, received: u64, size: u64) {
     }
 }
 
-/// The card touched down. Safe to call more than once.
-pub async fn on_landed(ctx: &Shared, key: &str) {
+/// It is on the screen, at `rect`. Safe to call more than once.
+pub async fn on_landed(ctx: &Shared, key: &str, rect: Option<CssRect>) {
     let (out, id, item, stored_already) = {
         let mut throws = lock(&ctx.throws);
         let Some(throw) = throws.get_mut(key) else {
             return;
         };
+        if throw.rect.is_none() {
+            throw.rect = rect;
+        }
         if throw.landed {
             return;
         }
@@ -220,7 +301,7 @@ pub async fn on_landed(ctx: &Shared, key: &str) {
             };
             settle(ctx, key, opened.is_ok(), "opened", None, subtitle, None, None).await;
         }
-        Item::Image { .. } | Item::File { .. } => {
+        Item::Image { .. } | Item::File { .. } | Item::Folder { .. } => {
             if stored_already {
                 finish_blob(ctx, key).await;
             }
@@ -238,7 +319,7 @@ fn open_url(ctx: &Shared, url: &str) -> Result<(), String> {
     ctx.app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
-/// The bytes of a file or picture are on disk, or failed to get there. The
+/// The bytes of a file, picture or folder are on disk, or failed to get there. The
 /// phone has already been told; this only drives what the card does next.
 pub async fn on_stored(ctx: &Shared, key: &str, stored: Stored) {
     let landed = {
@@ -255,7 +336,7 @@ pub async fn on_stored(ctx: &Shared, key: &str, stored: Stored) {
 }
 
 async fn finish_blob(ctx: &Shared, key: &str) {
-    let (item, landing, stored) = {
+    let (item, landing, rect, stored) = {
         let throws = lock(&ctx.throws);
         let Some(throw) = throws.get(key) else {
             return;
@@ -263,7 +344,7 @@ async fn finish_blob(ctx: &Shared, key: &str) {
         let Some(stored) = throw.stored.clone() else {
             return;
         };
-        (throw.item.clone(), throw.landing, stored)
+        (throw.item.clone(), throw.landing, throw.rect, stored)
     };
 
     match stored {
@@ -274,21 +355,25 @@ async fn finish_blob(ctx: &Shared, key: &str) {
             let name = file_name(&path);
             let shown_path = Some(path.to_string_lossy().into_owned());
             if matches!(item, Item::Image { .. }) {
-                if let Some((label, rect)) = preview::open(ctx, &path, landing).await {
-                    let preview = Some((label.clone(), rect));
-                    settle(ctx, key, true, "previewed", Some(name), String::new(), shown_path, preview).await;
-                    // The overlay shows the window when its card has grown
-                    // into place. If that never happens, show it anyway.
+                let lies = match rect {
+                    Some(rect) if item.thumb().is_some() => preview::Lies::Picture(rect),
+                    Some(rect) => preview::Lies::Name(rect),
+                    None => preview::Lies::Nowhere,
+                };
+                if let Some(label) = preview::open(ctx, &path, landing, lies).await {
+                    settle(ctx, key, true, "previewed", Some(name), String::new(), shown_path, Some(label.clone())).await;
+                    // The overlay asks for the window once nothing moves over
+                    // it. If that never happens, show it anyway.
                     let ctx = ctx.clone();
                     tokio::spawn(async move {
-                        tokio::time::sleep(Duration::from_millis(1500)).await;
-                        preview::show(&ctx, &label);
+                        tokio::time::sleep(PREVIEW_FALLBACK).await;
+                        preview::show(&ctx, &label, preview::Lies::Nowhere);
                     });
                     return;
                 }
                 // Not a picture this PC can show. Treat it as any other file.
             }
-            let subtitle = "Saved to Downloads/Fling".to_string();
+            let subtitle = "Saved to Downloads".to_string();
             settle(ctx, key, true, "saved", Some(name), subtitle, shown_path, None).await;
         }
     }
@@ -308,20 +393,16 @@ async fn settle(
     title: Option<String>,
     subtitle: String,
     path: Option<String>,
-    preview: Option<(String, CssRect)>,
+    preview: Option<String>,
 ) {
     let Some(throw) = lock(&ctx.throws).remove(key) else {
         return;
-    };
-    let (preview, rect) = match preview {
-        Some((label, rect)) => (Some(label), Some(rect)),
-        None => (None, None),
     };
     overlay::send(
         ctx,
         throw.landing.display,
         "settled",
-        Settled { key, ok, action, title, subtitle, path, rect, preview },
+        Settled { key, ok, action, title, subtitle, path, preview },
     )
     .await;
 }
@@ -350,6 +431,16 @@ mod tests {
         assert_eq!(seat_x(&desk, 0), 2560.0);
         assert_eq!(seat_x(&desk, 1), 0.0);
         assert_eq!(seat_x(&desk[..1], 0), 1280.0);
+    }
+
+    #[test]
+    fn a_sheet_gets_the_words_and_the_size() {
+        let text = Item::Text { text: "two\nlines".into() };
+        assert_eq!(contents(&text), ("two\nlines".to_string(), 0));
+        let long = Item::Text { text: "é".repeat(SHOWN_TEXT * 2) };
+        assert_eq!(contents(&long).0.chars().count(), SHOWN_TEXT);
+        let file = Item::File { name: "a.pdf".into(), mime: "application/pdf".into(), size: 9_000_000, thumb: None };
+        assert_eq!(contents(&file), (String::new(), 9_000_000));
     }
 
     #[test]

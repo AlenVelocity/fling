@@ -22,6 +22,8 @@ pub fn enumerate(app: &AppHandle) -> Vec<Display> {
             primary: Some(*m.position()) == primary,
         })
         .collect();
+    #[cfg(target_os = "macos")]
+    on_one_scale(&mut list);
 
     list.sort_by_key(|d| (d.x, d.y));
     for (index, display) in list.iter_mut().enumerate() {
@@ -36,6 +38,99 @@ pub fn enumerate(app: &AppHandle) -> Vec<Display> {
         }
     }
     list
+}
+
+/// Wakes a Mac's display for something that is about to be shown on it, and waits for
+/// it. macOS names no monitor while its display sleeps, and `before` is what there was.
+/// It does what a key would do: it does not unlock anything.
+#[cfg(target_os = "macos")]
+pub async fn wake(app: &AppHandle, before: &[Display]) {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    /// When it did not wake. It may be shut, or have no display at all, and then not
+    /// every throw waits for it.
+    static IN_VAIN: Mutex<Option<Instant>> = Mutex::new(None);
+
+    if !app.available_monitors().is_ok_and(|all| all.is_empty()) {
+        return;
+    }
+    eprintln!("[fling] waking the display");
+    somebody_is_here();
+    if crate::state::lock(&IN_VAIN).is_some_and(|at| at.elapsed() < Duration::from_secs(60)) {
+        return;
+    }
+
+    // Two monitors do not come back at the same moment.
+    let began = Instant::now();
+    while began.elapsed() < Duration::from_secs(3) {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let now = enumerate(app);
+        if !now.is_empty() && (now == before || before.is_empty() || began.elapsed() > Duration::from_millis(1500)) {
+            *crate::state::lock(&IN_VAIN) = None;
+            return;
+        }
+    }
+    *crate::state::lock(&IN_VAIN) = Some(Instant::now());
+}
+
+/// What macOS is told when a key is pressed. That turns the display on, and it goes off
+/// again when it would have after a key.
+#[cfg(target_os = "macos")]
+fn somebody_is_here() {
+    use core_foundation::base::TCFType;
+    use core_foundation::string::{CFString, CFStringRef};
+    use std::sync::Mutex;
+
+    #[link(name = "IOKit", kind = "framework")]
+    unsafe extern "C" {
+        fn IOPMAssertionDeclareUserActivity(name: CFStringRef, kind: u32, id: *mut u32) -> i32;
+    }
+    const AT_THE_MAC: u32 = 0;
+    // Given back every time, so that it stays one.
+    static ASKED: Mutex<u32> = Mutex::new(0);
+
+    let name = CFString::new("Something was thrown at this Mac");
+    unsafe { IOPMAssertionDeclareUserActivity(name.as_concrete_TypeRef(), AT_THE_MAC, &mut *crate::state::lock(&ASKED)) };
+}
+
+/// macOS lays its monitors out in points, and each arrives here in pixels of
+/// its own. A Retina screen beside one that is not would then lie half over
+/// it, or far away from it. Counted in the pixels of the sharpest one they
+/// lie side by side as they do on the desk.
+#[cfg(any(target_os = "macos", test))]
+fn on_one_scale(list: &mut [Display]) {
+    let sharpest = list.iter().map(|d| d.scale).fold(0.0, f64::max);
+    for d in list.iter_mut().filter(|d| d.scale > 0.0) {
+        let by = sharpest / d.scale;
+        d.x = (d.x as f64 * by).round() as i32;
+        d.y = (d.y as f64 * by).round() as i32;
+        d.width = (d.width as f64 * by).round() as u32;
+        d.height = (d.height as f64 * by).round() as u32;
+        d.scale = sharpest;
+    }
+}
+
+/// How many desktop pixels one of a window's own pixels is. On a Mac a window counts
+/// in those of the monitor it is on, which may be coarser than the desk is.
+pub fn per_pixel(window: &tauri::WebviewWindow, desk_scale: f64) -> f64 {
+    if cfg!(target_os = "macos") {
+        window.scale_factor().ok().filter(|own| *own > 0.0).map_or(1.0, |own| desk_scale / own)
+    } else {
+        1.0
+    }
+}
+
+/// Where the mouse pointer is, in desktop pixels.
+pub fn pointer(app: &AppHandle, desk: &[Display]) -> Option<Point> {
+    let at = app.cursor_position().ok()?;
+    // A Mac counts it in the pixels of the primary monitor.
+    let by = if cfg!(target_os = "macos") {
+        let primary = app.primary_monitor().ok().flatten().map_or(1.0, |m| m.scale_factor());
+        desk.first().map_or(1.0, |d| d.scale) / primary
+    } else {
+        1.0
+    };
+    Some(Point { x: at.x * by, y: at.y * by })
 }
 
 /// Where a throw comes down.
@@ -141,6 +236,20 @@ mod tests {
         let l = resolve(Some(Point { x: -960.0, y: 540.0 }), &d).unwrap();
         assert_eq!(l.display, 0);
         assert_eq!(l.local, Point { x: 640.0, y: 360.0 });
+    }
+
+    #[test]
+    fn a_sharp_screen_beside_a_plain_one_does_not_lie_over_it() {
+        // A MacBook, and to its right a monitor with one pixel to a point.
+        let mut d = vec![
+            Display { id: 0, x: 0, y: 0, width: 3024, height: 1964, scale: 2.0, primary: true },
+            Display { id: 1, x: 1512, y: -200, width: 2560, height: 1440, scale: 1.0, primary: false },
+        ];
+        on_one_scale(&mut d);
+        assert_eq!((d[0].x, d[0].width, d[0].scale), (0, 3024, 2.0));
+        assert_eq!((d[1].x, d[1].y, d[1].width, d[1].height, d[1].scale), (3024, -400, 5120, 2880, 2.0));
+        let l = resolve(Some(Point { x: 3124.0, y: 0.0 }), &d).unwrap();
+        assert_eq!((l.display, l.local), (1, Point { x: 50.0, y: 200.0 }));
     }
 
     #[test]

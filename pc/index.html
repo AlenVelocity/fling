@@ -7,18 +7,36 @@
     <script type="module" src="/src/main/main.ts"></script>
   </head>
   <body>
-    <header data-tauri-drag-region>
-      <span class="wordmark">Fling</span>
-      <button class="close" id="close" type="button" aria-label="Hide Fling">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
-      </button>
+    <!-- The whole window is a pocket. What landed stands in it (pocket.ts), and
+         what there is to read is printed on its front. -->
+    <header id="bar" data-tauri-drag-region>
+      <div id="ways">
+        <button id="phones" type="button"></button>
+        <button id="landing" type="button"></button>
+        <button id="options" type="button" aria-label="Options"></button>
+      </div>
+      <div id="here" hidden>
+        <h1 id="title"></h1>
+        <button id="done" type="button">Done</button>
+      </div>
     </header>
-
-    <main id="view" aria-live="polite"></main>
-
-    <footer>
-      <button id="folder" type="button">Open Downloads/Fling</button>
-      <span id="address" title="Type this into the phone if it cannot find this computer"></span>
-    </footer>
+    <main id="pocket">
+      <ul id="things" aria-label="What landed"></ul>
+    </main>
+    <!-- Over the header, because what lands comes down past it. -->
+    <canvas id="cloth" aria-hidden="true"></canvas>
+    <!-- Goes up and down with the lip. -->
+    <div id="front">
+      <section id="tag" aria-live="off">
+        <h2 id="name"></h2>
+        <p id="age"></p>
+        <div id="does">
+          <button id="open" type="button">Open</button>
+          <button id="reveal" type="button">Show in folder</button>
+        </div>
+      </section>
+      <section id="page" hidden></section>
+    </div>
+    <p id="said" role="status"></p>
   </body>
 </html>
