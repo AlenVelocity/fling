@@ -38,6 +38,9 @@ object Protocol {
         .put("device_name", deviceName)
         .toString()
 
+    /** Said before closing, by whichever side notices first. */
+    fun otherVersion(): String = """{"type":"error","code":"protocol"}"""
+
     fun pairConfirm(code: String): String = JSONObject()
         .put("type", "pair_confirm")
         .put("code", code)
@@ -75,16 +78,74 @@ object Protocol {
     fun throwUrl(id: String, aim: Pair<Float, Float>?, speed: Float, url: String): String =
         throwHeader(id, aim, speed, JSONObject().put("kind", "url").put("url", url))
 
-    /** For pictures and files. The bytes follow as binary frames. */
-    fun throwBlob(id: String, aim: Pair<Float, Float>?, speed: Float, isImage: Boolean, name: String, mime: String, size: Long): String =
+    /**
+     * For pictures and files. The bytes follow as binary frames. [thumb] is
+     * a small picture to show until they are there, as a data address, and
+     * is left out when there is none.
+     */
+    fun throwBlob(
+        id: String, aim: Pair<Float, Float>?, speed: Float,
+        isImage: Boolean, name: String, mime: String, size: Long, thumb: String? = null,
+    ): String =
         throwHeader(
             id, aim, speed,
             JSONObject()
                 .put("kind", if (isImage) "image" else "file")
                 .put("name", name)
                 .put("mime", mime)
-                .put("size", size),
+                .put("size", size)
+                // org.json drops a field that is put as null.
+                .put("thumb", thumb),
         )
+
+    /**
+     * For a folder or an album. Its files follow one after the other, each as
+     * [folderFile], its bytes and [folderFileEnd], and [folderEnd] closes it.
+     * [peek] is up to three small pictures of what is inside.
+     */
+    fun throwFolder(
+        id: String, aim: Pair<Float, Float>?, speed: Float,
+        name: String, count: Int, size: Long, peek: List<String>,
+    ): String =
+        throwHeader(
+            id, aim, speed,
+            JSONObject()
+                .put("kind", "folder")
+                .put("name", name)
+                .put("count", count)
+                .put("size", size)
+                .put("peek", if (peek.isEmpty()) null else JSONArray(peek)),
+        )
+
+    fun folderFile(id: String, path: String, size: Long): String = JSONObject()
+        .put("type", "folder_file")
+        .put("id", id)
+        .put("path", path)
+        .put("size", size)
+        .toString()
+
+    fun folderFileEnd(id: String, sha256: String): String = JSONObject()
+        .put("type", "folder_file_end")
+        .put("id", id)
+        .put("sha256", sha256)
+        .toString()
+
+    /** [files] is how many were sent, which can be fewer than was promised. */
+    fun folderEnd(id: String, files: Int): String = JSONObject()
+        .put("type", "throw_end")
+        .put("id", id)
+        .put("files", files)
+        .toString()
+
+    /** No message may be longer than this, in bytes. */
+    const val MAX_MESSAGE = 2 * 1024 * 1024
+
+    /** Whether [words] would not fit into one message, with some room for what stands around them. */
+    fun isTooLong(words: String): Boolean {
+        // A letter is at most six bytes in JSON, so nearly every text is known to fit without counting.
+        if (words.length <= MAX_MESSAGE / 8) return false
+        return throwText("", null, 0f, words).toByteArray().size > MAX_MESSAGE - 1024
+    }
 
     private fun throwHeader(id: String, aim: Pair<Float, Float>?, speed: Float, item: JSONObject): String = JSONObject()
         .put("type", "throw")
@@ -143,6 +204,28 @@ object Protocol {
     private fun pointOrNull(point: Pair<Float, Float>?): Any =
         if (point == null) JSONObject.NULL
         else JSONObject().put("x", point.first.toDouble()).put("y", point.second.toDouble())
+
+    /** How throws arrive on the PC's screen from now on. The PC tells every phone. */
+    fun setLanding(landing: String): String = JSONObject()
+        .put("type", "set_landing")
+        .put("landing", landing)
+        .toString()
+
+    /** The same, and the PC plays it once with a sample of its own. */
+    fun tryLanding(landing: String, aim: Pair<Float, Float>?, speed: Float): String = JSONObject()
+        .put("type", "set_landing")
+        .put("landing", landing)
+        .put("try", true)
+        .put("aim", pointOrNull(aim))
+        .put("speed", speed.toDouble())
+        .toString()
+
+    /** What the PC can do beyond the first version of the protocol. None when it does not say. */
+    fun parseFeatures(array: JSONArray?): Set<String> =
+        if (array == null) emptySet() else (0 until array.length()).mapTo(LinkedHashSet()) { array.optString(it) }
+
+    const val FOLDER = "folder"
+    const val LANDING = "landing"
 
     // ---- section 2: displays --------------------------------------------------
 

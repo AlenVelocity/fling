@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- For the notification while something is sent: Fling's F, on its way. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group
+        android:scaleX="0.0277"
+        android:scaleY="0.0277"
+        android:translateX="-4.87"
+        android:translateY="-1.6">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M230 816C230 384 386 188 1290 166V318C713 335 509 437 454 540H712V680H412V816Z" />
+    </group>
+</vector>

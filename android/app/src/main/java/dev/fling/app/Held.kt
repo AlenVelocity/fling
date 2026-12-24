@@ -1,18 +1,27 @@
 package dev.fling.app
 
 import android.net.Uri
+import dev.fling.app.library.FolderSource
+import dev.fling.app.library.Item
 
 /**
- * One thing "in hand": shown as a card, ready to be thrown at the PC.
- *
- * It got there either by being shared into Fling from another app, or by
- * being pulled from the PC's clipboard ([fromPc] is then true, and the card
- * offers Save and Share).
+ * One thing that can be thrown at a computer: a picture or a file from this
+ * phone, something written, something shared into Fling from another app, or
+ * something caught from a computer ([fromPc] is then true, and the screen
+ * offers to keep it or pass it on).
  */
 sealed interface Held {
     /** A number unique to this card, so the screen can tell cards apart. */
     val key: Long
     val fromPc: Boolean
+
+    /** What it says, for text and links. Null for a file. */
+    val words: String?
+        get() = when (this) {
+            is Text -> text
+            is Link -> url
+            is File, is Folder -> null
+        }
 
     data class Text(
         override val key: Long,
@@ -37,6 +46,27 @@ sealed interface Held {
         override val fromPc: Boolean = false,
     ) : Held {
         val isImage: Boolean get() = mime.startsWith("image/")
+        val isVideo: Boolean get() = mime.startsWith("video/")
+    }
+
+    /**
+     * A whole folder or a whole album: one thing in the hand, however much is
+     * in it. What exactly is in it is only looked up when it is thrown.
+     */
+    data class Folder(
+        override val key: Long,
+        val name: String,
+        /** How many files are in it, or -1 when that is not known yet. */
+        val count: Int,
+        /** Their bytes together, or -1. */
+        val size: Long,
+        val source: FolderSource,
+        /** Up to three things that peek out of it, the front one first. */
+        val peek: List<Item> = emptyList(),
+        /** Photos in an album, files in a folder. */
+        val isAlbum: Boolean = false,
+    ) : Held {
+        override val fromPc: Boolean get() = false
     }
 
     companion object {

@@ -71,7 +71,7 @@ object ShareIntake {
         val addresses = URL.findAll(trimmed).map { it.value }.toList()
         val only = addresses.singleOrNull()
         val isLink = only != null && (trimmed == only || (trimmed.endsWith(only) && trimmed.length - only.length <= 200))
-        return if (isLink) Held.Link(Held.newKey(), only!!) else Held.Text(Held.newKey(), trimmed)
+        return if (isLink) Held.Link(Held.newKey(), only) else Held.Text(Held.newKey(), trimmed)
     }
 
     private val URL = Regex("""https?://[^\s<>"']+""", RegexOption.IGNORE_CASE)

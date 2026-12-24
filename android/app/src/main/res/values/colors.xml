@@ -3,8 +3,10 @@
     <!-- Only what the system needs before Compose draws the first frame:
          the window behind the app and the launcher icon. Everything else
          lives in ui/Theme.kt. -->
-    <color name="field">#FFD644</color>
-    <color name="ink">#17140D</color>
-    <color name="sun">#FFD644</color>
-    <color name="card">#FFFDF7</color>
+    <color name="field">#FFD21F</color>
+    <!-- For somebody who chose the dark. There is no values-night on
+         purpose: Fling is yellow whatever the phone is set to. -->
+    <color name="field_dark">#15110C</color>
+    <!-- The launcher icon stays yellow in the dark. -->
+    <color name="icon">#FFD21F</color>
 </resources>
