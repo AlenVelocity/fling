@@ -2,6 +2,7 @@
 //! same network throw things at. See PROTOCOL.md for the wire format and
 //! DESIGN.md for the look.
 
+mod address;
 mod carry;
 mod clipboard;
 mod discovery;

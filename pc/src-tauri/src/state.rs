@@ -209,9 +209,9 @@ impl Ctx {
             device_name: p.device_name.clone(),
             seconds_left: p.expires_at.saturating_duration_since(Instant::now()).as_secs(),
         });
-        let address = local_ip_address::local_ip()
+        let address = crate::address::local()
             .map(|ip| format!("{ip}:{}", self.port()))
-            .unwrap_or_else(|_| format!("port {}", self.port()));
+            .unwrap_or_else(|| format!("port {}", self.port()));
         // Read before the struct is written: a lock taken in there is held to its end.
         let dark = lock(&self.settings).dark;
         let update = crate::update::ui(self);
