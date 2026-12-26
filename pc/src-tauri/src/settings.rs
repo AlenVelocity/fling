@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::permit::Kind;
 use crate::storage;
+use crate::update::Heard;
 
 /// The ways a throw can arrive on the screen, by the names PROTOCOL.md has for
 /// them.
@@ -39,6 +40,7 @@ pub struct Settings {
     /// with. A Mac forgets what it allowed when Fling is updated.
     offered: Vec<Kind>,
     offered_by: u64,
+    pub update: Heard,
     #[serde(skip)]
     path: PathBuf,
 }
@@ -84,6 +86,11 @@ impl Settings {
         self.offered.push(kind);
         self.save();
         true
+    }
+
+    pub fn change_update(&mut self, change: impl FnOnce(&mut Heard)) {
+        change(&mut self.update);
+        self.save();
     }
 
     fn save(&self) {

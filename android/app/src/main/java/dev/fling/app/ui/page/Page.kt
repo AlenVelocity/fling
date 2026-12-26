@@ -45,6 +45,9 @@ sealed interface Page {
 
     /** Text or a link, written here. */
     data object Write : Page
+
+    /** There is a newer Fling. */
+    data object Update : Page
     data class Access(val side: Side) : Page
 
     /**
@@ -138,6 +141,7 @@ private fun Printed(page: Page, vm: FlingViewModel, fit: Fit, go: (Page?) -> Uni
         Page.Pair -> Pair(vm, fit, go, back, close)
         Page.Aim -> Aim(vm, fit, back, close)
         Page.Write -> Write(vm, fit, back, close)
+        Page.Update -> Update(vm, fit, back, close)
         is Page.Access -> AccessPage(page.side, fit, back, close)
         is Page.Failed -> Failed(vm, page, fit, go, close)
     }

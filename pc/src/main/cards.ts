@@ -1,7 +1,8 @@
 // What stands in the pocket of Fling's window besides the things that landed: a
-// phone, and the digits of a pairing code. And the ways to land, with their films.
+// phone, the digits of a pairing code, and a newer Fling. And the ways to land, with
+// their films.
 
-import { CREAM, cut, type Face, fit, INK, letters, sheet, wrap } from "../cloth/faces";
+import { CREAM, cut, type Face, fit, INK, letters, parts, sheet, upright, wrap } from "../cloth/faces";
 import flock from "./films/flock.jpg";
 import glass from "./films/glass.jpg";
 import silk from "./films/silk.jpg";
@@ -35,8 +36,12 @@ function blank(width: number, height: number) {
   made.brush.fillStyle = CREAM;
   made.brush.fillRect(0, 0, width, height);
   made.brush.fillStyle = INK;
+  made.face.plain = { colour: parts(CREAM), from: 0 };
   return made;
 }
+
+/** A newer Fling, in the cloth that programs have. */
+export const updateCard = (version: string, dark: boolean): Face => upright(version, "Fling", "ink", 2, dark);
 
 /** Tall and pale: a phone, or a few words where nothing has landed yet. */
 export function wordCard(text: string): Face {

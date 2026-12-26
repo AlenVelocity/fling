@@ -120,6 +120,18 @@ class Store(private val prefs: SharedPreferences) {
             prefs.edit().putString("last_target", value).apply()
         }
 
+    /** What is known of a newer Fling (Update.kt). */
+    var heard: Heard
+        get() = Heard(
+            latest = prefs.getString("update_version", null)?.let { Release(it, prefs.getString("update_link", null)) },
+            later = prefs.getString("update_later", null),
+            notBefore = prefs.getLong("update_not_before", 0),
+        )
+        set(value) {
+            prefs.edit().putString("update_version", value.latest?.version).putString("update_link", value.latest?.link)
+                .putString("update_later", value.later).putLong("update_not_before", value.notBefore).apply()
+        }
+
     /** An address typed by hand, for a computer the network search cannot find. */
     var manualAddress: String?
         get() = prefs.getString("manual_address", null)

@@ -194,6 +194,15 @@ grid: everything on the phone.
   Without access to files a whole folder can still be chosen in Android's own
   chooser.
 
+### A newer Fling
+
+It is news about Fling and not about anybody's things, so it waits for a moment
+when nothing else is going on. The third line of the front, which otherwise
+counts "3 of 40", says "Fling 0.3.0 is out" with stitches under it, and only
+while nothing is in the hand, picked, caught or on its way. It opens a page with
+one line, **Later** and **Download**. After "Later" it is quiet about that
+version, and stands under the theme on the Computers page for whoever looks.
+
 ## The computer
 
 ### The window
@@ -213,10 +222,13 @@ Tray click, or a phone asks to pair: 340 x 420, no title bar.
     the address for a phone that cannot find this computer.
   - **Landing**: a monitor that plays what is pressed, and the five as words.
     **Try it** plays it for real, with a sample.
-  - **Options**: Yellow or Dark, the folder things land in, Quit. On a Mac also
-    what is still to be allowed.
+  - **Options**: Yellow or Dark, the folder things land in, which Fling this is,
+    Quit. On a Mac also what is still to be allowed.
 - **Pairing**: the digits stand in the pocket, one to a slip. They go down when
   the phone has typed them, and its name comes up.
+- **A newer Fling** is a card in ink that stands in front when the window opens,
+  with **Download** and **Later**. What lands meanwhile falls in front of it. The
+  window never opens by itself for this. After "Later" only Options has it.
 - It goes away when something else is clicked, and opens on what landed.
 
 ### Asking for permission on a Mac
@@ -341,5 +353,6 @@ and keeps that name: what "Fling" throws has been flung, not sent or uploaded.
 | An old Fling on the computer | "Get the new Fling on Desk PC to choose" |
 | Window, nothing yet | "Nothing has landed yet", "Flick something up" |
 | Asking a Mac | "Throw me onto that list" |
+| A newer Fling | "Fling 0.3.0 is out", "You have 0.2.1.", "Later", "Download" |
 
 Errors say what happened and what to do next. No exclamation marks.

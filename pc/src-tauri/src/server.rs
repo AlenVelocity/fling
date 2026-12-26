@@ -415,6 +415,7 @@ impl Session {
                     Some(d) if pairing::proof_matches(&d.token, &self.nonce, &proof) => {
                         let displays = self.enter(&d.id, &d.name).await;
                         self.send(ServerMsg::AuthOk { displays, features: FEATURES, landing: self.ctx.landing() }).await;
+                        crate::update::look(&self.ctx);
                         true
                     }
                     other => {

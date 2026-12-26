@@ -18,6 +18,7 @@ use crate::overlay::Overlays;
 use crate::pairing::{Knocks, PairStore};
 use crate::protocol::{Display, Item, ServerMsg};
 use crate::settings::{LandingStyle, Settings};
+use crate::update::UiUpdate;
 
 /// Something for a connection's writer task to put on the wire.
 #[derive(Debug)]
@@ -208,9 +209,12 @@ impl Ctx {
             device_name: p.device_name.clone(),
             seconds_left: p.expires_at.saturating_duration_since(Instant::now()).as_secs(),
         });
-        let address = local_ip_address::local_ip()
+        let address = crate::address::local()
             .map(|ip| format!("{ip}:{}", self.port()))
-            .unwrap_or_else(|_| format!("port {}", self.port()));
+            .unwrap_or_else(|| format!("port {}", self.port()));
+        // Read before the struct is written: a lock taken in there is held to its end.
+        let dark = lock(&self.settings).dark;
+        let update = crate::update::ui(self);
 
         UiState {
             server_name: self.server_name.clone(),
@@ -219,7 +223,9 @@ impl Ctx {
             pairing,
             just_paired: lock(&self.just_paired).clone(),
             landing: self.landing(),
-            dark: lock(&self.settings).dark,
+            dark,
+            version: crate::update::mine(self),
+            update,
         }
     }
 
@@ -255,6 +261,8 @@ pub struct UiState {
     pub just_paired: Option<String>,
     pub landing: LandingStyle,
     pub dark: bool,
+    pub version: String,
+    pub update: Option<UiUpdate>,
 }
 
 #[derive(Debug, Clone, Serialize)]

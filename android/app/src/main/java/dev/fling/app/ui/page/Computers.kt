@@ -88,6 +88,7 @@ internal fun Computers(vm: FlingViewModel, fit: Fit, go: (Page?) -> Unit, close:
         onSpot = vm::chooseSpot,
         onButtons = { vm.useMotion(!it) },
         onDark = vm::goDark,
+        update = vm.update?.version, onUpdate = { go(Page.Update) },
         close = close,
     )
 }
@@ -106,6 +107,9 @@ internal fun ComputersPage(
     onSpot: (DeskPoint) -> Unit = {},
     onButtons: (Boolean) -> Unit = {},
     onDark: (Boolean) -> Unit = {},
+    /** The version of a newer Fling, also when it was put off. */
+    update: String? = null,
+    onUpdate: () -> Unit = {},
     close: () -> Unit = {},
 ) {
     Sheet(
@@ -113,6 +117,7 @@ internal fun ComputersPage(
         foot = {
             Setting("Buttons only", listOf("Off", "On"), buttons, onButtons)
             Setting("Theme", listOf("Yellow", "Dark"), dark, onDark)
+            if (update != null) Newer(update, onUpdate)
         },
     ) {
         Gap(if (fit.low) 4.dp else 12.dp)
@@ -201,6 +206,19 @@ private fun Setting(name: String, words: List<String>, on: Boolean, onChange: (B
     ) {
         BasicText(name, style = Type.name().copy(fontWeight = FontWeight(700)))
         Turning(words, if (on) 1 else 0, Type.name().copy(fontWeight = FontWeight(700)))
+    }
+}
+
+/** Looks like a setting, and opens a page. */
+@Composable
+private fun Newer(version: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 54.dp).pressable(onClick = onClick).semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val style = Type.name().copy(fontWeight = FontWeight(700))
+        BasicText("Fling", style = style)
+        BasicText("$version is out", Modifier.stitched(colors.stitch), style = style, maxLines = 1)
     }
 }
 

@@ -46,6 +46,20 @@ class HomeWordsTest {
     fun `alone it is not counted`() = assertEquals(Third.Nothing, front(Facts(thing = photo, count = 1)).third)
 
     @Test
+    fun `a newer Fling is only told to somebody who is doing nothing else`() {
+        val told = Third.Does(Act.Update, "Fling 0.3.0 is out")
+        val idle = Facts(thing = photo, count = 40, update = "0.3.0")
+        assertEquals(told, front(idle).third)
+        assertEquals("Fling", front(idle).mainLabel)
+        assertEquals(told, front(Facts(update = "0.3.0")).third)
+        val others = listOf(
+            idle.copy(chosen = 2), idle.copy(pulling = false), idle.copy(reaching = true), idle.copy(hint = true),
+            idle.copy(why = Why.Hand), idle.copy(why = Why.Caught, thing = link), idle.copy(why = Why.Sending), Facts(loading = true, update = "0.3.0"),
+        )
+        for (facts in others) assertNotEquals("$facts", told, front(facts).third)
+    }
+
+    @Test
     fun `several that were chosen`() {
         val it = front(Facts(thing = photo, count = 40, chosen = 3))
         assertEquals("3 selected", it.title)

@@ -16,6 +16,8 @@ import { AROUND, CALM, DROPS, OVER, PUSHES, SHOW, WAVES } from "./surface-shader
 /** The waves are worked out on squares this wide, this often a second. */
 const CELL = 3;
 const RATE = 360;
+/** A longer step than this one, and the waves grow teeth instead of dying down. */
+const LONGEST = 1 / 300;
 /** A hole that is as open as it gets. */
 const OPEN = 1.02;
 /** How long the skin holds before it breaks, and how long it takes to run off. */
@@ -410,7 +412,7 @@ export class Surface implements Landing {
   /** The waves, in small steps. */
   private move(dt: number) {
     const { g, size } = this;
-    const steps = clamp(Math.round(dt * RATE), 1, 14);
+    const steps = clamp(Math.max(Math.round(dt * RATE), Math.ceil(dt / LONGEST)), 1, 14);
     const pushing = this.rafts.filter((r) => r.was[3] !== 0 || r.push.x !== 0).slice(-PUSHES);
     const at = (part: number) => new Float32Array(Array.from({ length: PUSHES }, (_, i) => (pushing[i] ? pushing[i].was.map((v, k) => lerp(v, pushing[i].now[k], part)) : [0, 0, 0, 0])).flat());
     const halfs = new Float32Array(PUSHES * 2);

@@ -83,7 +83,7 @@ function withoutEnding(name: string): string {
 
 // ----- drawing -----------------------------------------------------------------
 
-const parts = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255) as [number, number, number];
+export const parts = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255) as [number, number, number];
 
 const FAMILY = '"Gabarito Variable", "Gabarito", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';
 
@@ -257,17 +257,21 @@ function file(name: string, size: string, density: number, dark: boolean): Face 
 /** The same file for Fling's window, where its lower part is down in the pocket and
  *  what it is called is on the front of that. */
 function smallFile(name: string, density: number, dark: boolean): Face {
+  return upright((ending(name) || "File").toUpperCase(), withoutEnding(name), dyeOf(name), density, dark);
+}
+
+/** One word as large as it fits, and up to four lines under it. */
+export function upright(word: string, under: string, dye: Dye, density: number, dark: boolean): Face {
   const [width, height] = [268, 340];
-  const { face, brush } = dyed(width, height, density, dyeOf(name), dark);
-  const end = (ending(name) || "File").toUpperCase();
-  const large = fit(brush, end, width - 34, 150);
+  const { face, brush } = dyed(width, height, density, dye, dark);
+  const large = fit(brush, word, width - 34, 150);
   const below = 20 + large * 0.74;
-  brush.fillText(end, 16, below);
+  brush.fillText(word, 16, below);
   letters(brush, 700, 32, -0.02);
   brush.globalAlpha = 0.86;
-  const lines = cut(brush, wrap(brush, withoutEnding(name), width - 34), 4, width - 34);
+  const lines = cut(brush, wrap(brush, under, width - 34), 4, width - 34);
   lines.forEach((line, i) => brush.fillText(line, 17, below + 46 + i * 33));
-  face.plain = { colour: parts(clothOf(dyeOf(name), dark)), from: 0 };
+  face.plain = { colour: parts(clothOf(dye, dark)), from: 0 };
   return face;
 }
 

@@ -17,30 +17,45 @@ Mac.
 Every one of those also has a button, for when you would rather not move the
 phone at all.
 
-It works over your home Wi-Fi. There is no account and no server.
+It works over your home Wi-Fi. There is no account and no server. The apps ask
+the internet one thing: whether GitHub has a newer Fling.
 
 In this file "the PC" means whichever computer runs the desktop app. Where
 Windows and macOS differ it says so.
 
 ## Get it
 
-This file describes 0.2.0, which is a
-[pre-release](https://github.com/AlenVelocity/fling/releases/tag/v0.2.0). The
-[latest full release](https://github.com/AlenVelocity/fling/releases/latest) is
-0.1.0, and that is also what the Terminal command below installs. Take all the
-pieces from the same one: both speak version 1 of the protocol, but a mix of
-them has not been tried.
-
-Either has three pieces:
+The [latest release](https://github.com/AlenVelocity/fling/releases/latest) has
+three pieces. Take all of them from the same one: every version so far speaks
+version 1 of the protocol, but a mix of them has not been tried.
 
 | File | For | How |
 | --- | --- | --- |
 | `Fling_x.y.z_x64-setup.exe` | Windows 10 or 11 | Run it. It is not code-signed, so SmartScreen warns: choose **More info**, then **Run anyway**. Allow it through Windows Firewall when asked |
 | `Fling_x.y.z_universal.dmg` | macOS 11 or later, Apple silicon and Intel | Quickest: run `curl -fsSL https://fling.alen.is/install.sh \| sh` in Terminal, which installs the latest release without the macOS warning. Or open the disk image and drag Fling to Applications. It is not notarised, so macOS refuses the first time: open System Settings > Privacy & Security, scroll down and choose **Open Anyway**. "On a Mac" below lists the permissions it asks for |
-| `Fling_x.y.z.apk` | Android 13 or later | Open it on the phone and allow your browser or file manager to install apps when Android asks |
+| `Fling_x.y.z.apk` | Android 13 or later | Open it on the phone and allow your browser or file manager to install apps when Android asks. It goes over 0.1.0. Uninstall `Fling_0.2.0_test-key.apk` first: that one was signed with another key |
 
 Put the phone and the computers on the same Wi-Fi, open Fling on each, and
 follow "Pair the phone with the PC" below.
+
+## When there is a newer one
+
+While you use it, each app asks GitHub which full release is the latest, at most
+about once a day. It sends no name, no id and nothing about your things. GitHub
+sees what every website sees, your internet address, and that something called
+Fling asked. Without a connection, or with an answer that makes no sense, nothing
+is said.
+
+If that release is newer than yours, the phone says "Fling 0.3.0 is out" on the
+front of the pocket, and on the computer a card with the number stands in the
+window. **Download** has your browser fetch the file for that system, and you
+install it the way you did the first time. **Later** keeps it quiet about that
+version. It can still be found under the computers on the phone, and behind the
+three dots on the computer.
+
+Nothing is downloaded or installed by itself. On a Mac the new app has to be
+allowed Screen Recording and Accessibility again ("On a Mac" below says why).
+Versions before 0.2.1 do not ask, so they have to be replaced by hand once.
 
 ## What is in this repository
 
@@ -651,6 +666,7 @@ environment variables, which a release build ignores:
 | `FLING_DATA_DIR` | Keep paired phones in this folder instead of `%APPDATA%` |
 | `FLING_SAVE_DIR` | Save files here instead of `Downloads\Fling`. The checks expect the folder to be called `Fling` |
 | `FLING_PORT` | Listen on this port |
+| `FLING_LATEST` | Ask this address for the latest release instead of GitHub |
 | `FLING_SETTINGS_APP` | On a Mac: the identifier of an app that stands in for System Settings when permissions are asked for |
 | `FLING_ALLOWED` | On a Mac: a file whose existence stands in for the permission |
 
@@ -664,19 +680,19 @@ node testclient\fling-test.ts test --code 246810
 
 Other tests:
 
-- `cargo test --manifest-path pc\src-tauri\Cargo.toml` runs 70 unit tests of
+- `cargo test --manifest-path pc\src-tauri\Cargo.toml` runs 76 unit tests of
   the PC backend on a Mac, and about as many on Windows. The Mac's grab code is
   compiled into the Windows test run as well, so a slip in it shows up on either
   machine.
-- `.\gradlew test` in `android/` runs 280 unit tests: flick and pull detection
+- `.\gradlew test` in `android/` runs 287 unit tests: flick and pull detection
   on made-up sensor traces and on two real recordings (25 flicks, 5 yanks),
   the calibration maths, the compass anchor (surviving a sensor restart,
   cancelling drift, ignoring a bent or untrusted compass), choosing between
   two computers by pointing (a PC's monitors and a laptop below them), the
   grab marker (pointing, drawing a box, steering by thumb, and the hand made of
   numbers that the steering is tuned on), the cloth and the line of the pocket,
-  picking and taking back out of albums and folders, sending a whole folder, and
-  the phone's protocol messages.
+  picking and taking back out of albums and folders, sending a whole folder,
+  when to say that there is a newer Fling, and the phone's protocol messages.
 - `node testclient\fake-computer.ts` is a pretend second computer for trying
   the phone app's several-computers side with one real computer in the room.
   It prints what is thrown at it and answers a pull with a line of text. Add
@@ -708,8 +724,8 @@ Other tests:
 
 ## What has and has not been tried
 
-Version 0.2.0 has a new face on every side, so this list starts again. What was
-tried in a hand before it is at the end.
+Version 0.2.0 had a new face on every side, so this list started again there.
+What was tried in a hand before it is at the end.
 
 On a MacBook Pro (one Retina display, macOS 27):
 
@@ -728,12 +744,18 @@ On a MacBook Pro (one Retina display, macOS 27):
   to drop onto: the helper sits next to it, the icon is dragged, Fling starts
   again. In the real System Settings only macOS and the person at the Mac can
   finish it.
+- The phone app 0.1.0 against 0.2.1 on the Mac: pairing and throwing a file.
 
-On Windows:
+On a Windows 11 PC (two monitors at 100 %, one at 240 Hz and a portrait one at
+180 Hz):
 
-- The landings ran on a real desktop with two monitors in an earlier state of
-  this version. The program as it is now was compiled for Windows on a Mac and
-  has not been started there yet.
+- 0.2.1, a debug run of it: the tray icon and its menu, the window in yellow and
+  dark with all its pages, pulling a file out of it, pairing, forgetting and
+  pairing again, and all 48 checks of the test client.
+- All five landings on both monitors with a picture, words, a link and a file. They
+  run at about 240 frames a second, with a slow frame or two as Silk and Glass begin.
+- The clipboard to the phone, and Receive over a link, a picture, a page, a file, a
+  PDF, an Explorer window, the whole screen and a drawn box.
 
 In Android 16 emulators, small, large and unfolded, at normal and at 130 % type,
 yellow and dark:
@@ -742,14 +764,19 @@ yellow and dark:
   and by hand, Stop, a throw that is refused and comes back, the computer going
   to sleep, receiving, holding Receive, and every page.
 
+That a newer Fling is said, and stays unsaid when there is none, no connection or
+an answer that makes no sense, was tried in all of them against a pretend GitHub.
+
 On a real phone, 0.2.0 has been tried once by its owner, who found it good. There
-was no list to go through and nothing was measured.
+was no list to go through and nothing was measured. 0.2.1 has not been on one yet.
 
 Not tried by anyone yet, or not known to be:
 
 - The frame rate of the pocket on a real phone, in numbers, and how the new
   steering of a grab feels to other hands than its owner's. It was tuned on a
   model of a hand.
+- The Windows installer itself. The app inside it is the one that was tried.
+- Windows 10, and monitors at any other scale than 100 %.
 - The Intel half of the Mac app.
 - Two displays of different sharpness on a Mac. The arithmetic is in the unit
   tests.

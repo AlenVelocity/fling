@@ -489,6 +489,7 @@ class Home(
                 // What came is still to be put in front.
                 reaching = vm.reaching || stock.why == Why.Caught && now.why != Why.Caught && !alsoCaught, hint = hint, loading = recents == null,
                 shut = places.room(Side.Photos) is Room.Shut, asleep = asleep, alone = alone,
+                update = vm.update?.version?.takeIf { !vm.updatePutOff },
             ),
         )
     }
@@ -541,6 +542,7 @@ class Home(
             Act.Allow -> open(Page.Access(Side.Photos))
             Act.Again -> tryAgain()
             Act.Add -> open(Page.Meet)
+            Act.Update -> open(Page.Update)
         }
     }
 
