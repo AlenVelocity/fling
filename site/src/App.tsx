@@ -30,7 +30,7 @@ function Downloads() {
     <>
       <h2>Get Fling</h2>
       <p>
-        Install the same <a href={RELEASE}>{VERSION} pre-release</a> on your phone and computer.
+        Install the same <a href={RELEASE}>{VERSION} release</a> on your phone and computer.
       </p>
       {DOWNLOADS.map(({ system, needs, name, href, note }) => (
         <div className="download" key={system}>
