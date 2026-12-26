@@ -112,6 +112,7 @@ pub fn show_main(ctx: &Shared, focus: bool) {
     };
     place_by_tray(ctx, &window);
     ctx.refresh_ui();
+    crate::update::look(ctx);
     note_front_app(&ctx.app);
     if focus {
         let _ = window.set_focusable(true);

@@ -7,6 +7,7 @@
 //   ?names=long   names nobody would give a file, but phones do
 //   ?two          two phones
 //   ?page=phones | landing | options
+//   ?update       there is a newer Fling (=later once it was put off, =mac on a Mac)
 //   ?dark
 //   ?hand         nothing moves until flingDemo.step(ms) is called
 //
@@ -76,6 +77,8 @@ export async function run(h: Handlers) {
     just_paired: view === "paired" ? fold.name : null,
     landing: "silk",
     dark: ask.has("dark"),
+    version: "0.2.1",
+    update: ask.has("update") ? { version: "0.3.0", later: ask.get("update") === "later", asks_again: ask.get("update") === "mac" } : null,
   };
   const set = (change: Partial<UiState>) => h.render((state = { ...state, ...change }));
 
@@ -94,6 +97,8 @@ export async function run(h: Handlers) {
     pair: (code = "483920", name = fold.name) => set({ pairing: { code, device_name: name, seconds_left: 120 }, just_paired: null }),
     typed: () => set({ pairing: null, just_paired: fold.name, phones: [fold] }),
     done: () => set({ just_paired: null }),
+    update: (version = "0.3.0") => set({ update: { version, later: false, asks_again: false } }),
+    later: () => state.update && set({ update: { ...state.update, later: true } }),
     cancel: () => set({ pairing: null }),
     land() {
       const next = landings[count % landings.length];

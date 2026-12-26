@@ -274,7 +274,7 @@ private fun ThirdLine(third: Third, home: Home, modifier: Modifier) {
                 maxLines = 1, softWrap = false,
             )
             is Third.Does -> Box(Modifier.heightIn(min = 48.dp).widthIn(min = 72.dp).pressable { home.act(third.act) }, contentAlignment = Alignment.Center) {
-                BasicText(third.act.label, Modifier.stitched(colors.stitch), style = type(17f, 20f, 700, colors.ink), maxLines = 1, softWrap = false)
+                BasicText(third.label, Modifier.stitched(colors.stitch), style = type(17f, 20f, 700, colors.ink), maxLines = 1, softWrap = false)
             }
             is Third.Bar -> {
                 val part by animateFloatAsState(third.percent / 100f, if (reducedMotion()) snap() else spring(1f, 120f), label = "sent")

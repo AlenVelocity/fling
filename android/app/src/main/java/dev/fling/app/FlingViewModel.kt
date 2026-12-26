@@ -23,12 +23,15 @@ import dev.fling.app.motion.isNearDesk
 import dev.fling.app.motion.nearestOnDesk
 import dev.fling.app.net.Discovery
 import dev.fling.app.net.FoundPc
+import dev.fling.app.net.Heard
 import dev.fling.app.net.LinkState
 import dev.fling.app.net.PcDisplay
 import dev.fling.app.net.Progress
+import dev.fling.app.net.Release
 import dev.fling.app.net.Store
 import dev.fling.app.net.Thumbs
 import dev.fling.app.net.addressOf
+import dev.fling.app.net.askForLatest
 import dev.fling.app.share.CatchBook
 import dev.fling.app.share.Keeper
 import dev.fling.app.share.ShareIntake
@@ -190,6 +193,18 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
     var dark: Boolean by mutableStateOf(store.dark)
         private set
 
+    /** The Fling this is, like "0.2.1". */
+    val version: String = app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty()
+
+    private var heard by mutableStateOf(store.heard)
+    private var asking = false
+
+    /** A newer Fling that this phone can get. */
+    val update: Release? get() = heard.newer(version)
+
+    /** "Later" was tapped for that one. It is only told to somebody who looks for it. */
+    val updatePutOff: Boolean get() = heard.later == update?.version
+
     /** While calibrating: which display is being pointed at. Null otherwise. */
     var calibrationStep: Int? by mutableStateOf(null)
         private set
@@ -331,6 +346,7 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
         main.post(tick)
         saidAway?.let(::say)
         saidAway = null
+        lookForUpdate()
     }
 
     fun onBackground() {
@@ -351,6 +367,33 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
         targetChosen = false
         wished = null
         pointedAt = null
+    }
+
+    // ---- a newer Fling (net/Update.kt) ------------------------------------------------
+
+    private fun lookForUpdate() {
+        if (asking || !heard.isDue(System.currentTimeMillis())) return
+        asking = true
+        viewModelScope.launch {
+            val answer = askForLatest()
+            asking = false
+            hear(heard.hear(answer, System.currentTimeMillis()))
+        }
+    }
+
+    private fun hear(now: Heard) {
+        heard = now
+        store.heard = now
+    }
+
+    /** It is not said again at home, until there is an even newer one. */
+    fun putOffUpdate() = hear(heard.copy(later = update?.version))
+
+    /** Has the browser download it. */
+    fun getUpdate(): Boolean {
+        val opened = update?.link?.let { Keeper.open(getApplication(), it) } ?: false
+        if (!opened) say("No app here can open that.")
+        return opened
     }
 
     override fun onCleared() {

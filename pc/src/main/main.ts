@@ -11,7 +11,7 @@ import "./main.css";
 import { call, inTauri, on, reducedMotion } from "../bridge";
 import { DARK_FRONT, DAY, NIGHT, YELLOW_FRONT } from "../cloth/cloth";
 import { type Face, lettersReady } from "../cloth/faces";
-import { digitCard, type LandingId, LANDINGS, wordCard } from "./cards";
+import { digitCard, type LandingId, LANDINGS, updateCard, wordCard } from "./cards";
 import { dye, hurry } from "./dye";
 import { Page, type PageName } from "./page";
 import { type PocketColours, PocketView, type Standing } from "./pocket";
@@ -27,6 +27,11 @@ export interface UiState {
   just_paired: string | null;
   landing: LandingId;
   dark: boolean;
+  /** The Fling this is. */
+  version: string;
+  /** A newer one. `later`: it was put off. `asks_again`: this Mac will want to be
+   *  asked for everything again. */
+  update: { version: string; later: boolean; asks_again: boolean } | null;
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -48,6 +53,8 @@ let files: RecentFile[] = [];
 let open: PageName | null = null;
 let codeShown: string | null = null;
 let showing = false;
+/** When the window was opened. While it is shut that is still to come. */
+let openedAt = Infinity;
 /** Something is on its way down into the pocket, and is not named before. */
 let falling = 0;
 let dark = false;
@@ -68,6 +75,16 @@ function tagNow(): Tag | null {
   const { pairing, just_paired, phones } = state;
   if (pairing) return { name: "Type this on your phone", age: `To pair with ${pairing.device_name}`, does: [["Cancel", () => void call("cancel_pairing")]] };
   if (just_paired) return { name: `Paired with ${just_paired}`, age: "Now point it at each screen.", does: [] };
+  if (state.update && pocket.front?.key === keyOfUpdate()) {
+    return {
+      name: `Fling ${state.update.version} is out`,
+      age: state.update.asks_again ? "Your Mac will ask for permissions again." : `You have ${state.version}.`,
+      does: [
+        ["Download", () => void call("update_get")],
+        ["Later", () => void call("update_later")],
+      ],
+    };
+  }
   const file = fileOf(pocket.front);
   if (file) {
     return {
@@ -136,7 +153,23 @@ function phone(name: string): Standing {
   return { key: `phone ${name}`, face: keep(`phone ${name}`, () => wordCard(name)), label: name, weight: 0, idle: true };
 }
 
+/** The newer Fling that somebody has not put off yet. */
+const keyOfUpdate = () => (state?.update && !state.update.later ? `update ${state.update.version}` : null);
+
+/** Everything that stands there. A newer Fling is in front when the window opens, and
+ *  whatever lands after that is in front of it. */
 function landed(): Standing[] {
+  const all = things();
+  const key = keyOfUpdate();
+  if (!state?.update || !key) return all;
+  const { version } = state.update;
+  const at = files.findIndex((file) => file.modified < openedAt);
+  const card = { key, face: keep(`${key} ${dark}`, () => updateCard(version, dark)), label: `Fling ${version} is out`, weight: 0, idle: true };
+  const newer = at < 0 ? files.length : at;
+  return [...all.slice(0, newer), card, ...all.slice(newer)];
+}
+
+function things(): Standing[] {
   if (files.length) {
     return files.flatMap((file) => {
       const print = ready(file, dark);
@@ -231,6 +264,7 @@ async function onTake(thing: Standing) {
 
 export function render(next: UiState) {
   const before = state;
+  const known = keyOfUpdate();
   state = next;
   setDark(next.dark, showing);
 
@@ -245,7 +279,7 @@ export function render(next: UiState) {
     pocket.fill([phone(next.just_paired)]);
   } else if (!code && before?.just_paired && !next.just_paired) {
     pocket.fill(landed());
-  } else if (!code && !next.just_paired && !files.length) {
+  } else if (!code && !next.just_paired && (!files.length || known !== keyOfUpdate())) {
     pocket.update(landed());
   }
   page.write();
@@ -294,6 +328,7 @@ function named() {
 export async function shown() {
   if (showing) return;
   showing = true;
+  openedAt = Date.now();
   pocket.run(true);
   void page.look();
   await refresh(false);
@@ -302,6 +337,7 @@ export async function shown() {
 
 export function hidden() {
   showing = false;
+  openedAt = Infinity;
   pocket.run(false);
   // The next time it opens, it opens on what landed.
   go(null);

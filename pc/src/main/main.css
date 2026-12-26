@@ -204,6 +204,7 @@ h2 {
   #does button:hover,
   #done:hover,
   .row > button:hover,
+  .both > button:hover,
   [role="radio"][aria-checked="false"]:hover {
     opacity: 0.66;
   }
@@ -249,6 +250,7 @@ button:active {
 }
 
 .row > button,
+.both > button,
 .plain {
   min-height: 40px;
   font-size: 16px;
@@ -287,6 +289,12 @@ button:active {
   padding: 6px 8px;
   overflow-y: auto;
   scrollbar-width: none;
+}
+
+/* Two things that can be done with one. */
+.both {
+  display: flex;
+  gap: 22px;
 }
 
 /* Words of which one is true. Another is what a press makes it. */

@@ -185,7 +185,7 @@ export class Page {
 
   // ----- options --------------------------------------------------------------------
 
-  private options({ dark }: UiState): Child[] {
+  private options({ dark, version, update }: UiState): Child[] {
     const colour = (on: boolean, name: string) => button([name], () => this.onDark(on), { role: "radio", "aria-checked": String(dark === on) });
     const rows: Child[] = [
       el("div", { class: "row" }, el("b", {}, "Theme"), el("div", { class: "either", role: "radiogroup", "aria-label": "Theme" }, colour(false, "Yellow"), colour(true, "Dark"))),
@@ -193,7 +193,9 @@ export class Page {
     if (!this.may.screen) rows.push(this.allow("See the screen", "For grabs, and for how things land", "screen"));
     if (!this.may.apps) rows.push(this.allow("Look into apps", "To grab links and pull selected text", "apps"));
     rows.push(this.act("What landed", "Downloads/Fling", "Open", "Open the folder Downloads/Fling", () => void call("open_downloads")));
-    rows.push(el("div", { class: "row" }, el("b", {}, "Fling"), button(["Quit"], () => void call("quit"), { "aria-label": "Quit Fling" })));
+    const get = update ? [button(["Download"], () => void call("update_get"), { "aria-label": `Download Fling ${update.version}` })] : [];
+    const fling = el("div", {}, el("b", {}, "Fling"), el("small", {}, update ? `${update.version} is out` : version));
+    rows.push(el("div", { class: "row" }, fling, el("div", { class: "both" }, ...get, button(["Quit"], () => void call("quit"), { "aria-label": "Quit Fling" }))));
     return rows;
   }
 

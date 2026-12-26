@@ -45,7 +45,7 @@ enum class Why {
 enum class Act(val label: String) {
     Library("Library"), Receive("Receive"), Fling("Fling"), PutDown("Put down"),
     Open("Open"), Copy("Copy"), Save("Save"), Share("Share"), Stop("Stop"), Clear("Clear"), Allow("Allow photos"),
-    Again("Try again"), Add("Add computer"),
+    Again("Try again"), Add("Add computer"), Update("Update"),
 }
 
 /** All that what is said at home depends on. */
@@ -81,13 +81,15 @@ data class Facts(
     val asleep: Boolean = false,
     /** There is no computer yet. */
     val alone: Boolean = false,
+    /** The version of a newer Fling that nobody has put off. */
+    val update: String? = null,
 )
 
 /** What is in the third line. */
 sealed interface Third {
     data object Nothing : Third
     data class Says(val text: String, /** It is which one of how many this is. */ val counts: Boolean = false) : Third
-    data class Does(val act: Act) : Third
+    data class Does(val act: Act, val label: String = act.label) : Third
     data class Bar(val percent: Int) : Third
 }
 
@@ -117,11 +119,14 @@ fun front(f: Facts): Front {
         f.reaching -> "Receiving"
         else -> null
     }?.let { Third.Says(it) }
+    // It is said where it is in nobody's way: not of what is in the hand, or came from a computer.
+    val newer = f.update?.let { Third.Does(Act.Update, "Fling $it is out") }
     val third = when {
         waits != null -> waits
         f.chosen > 0 -> Third.Does(Act.Clear)
         f.why == Why.Caught -> Third.Does(Act.Fling)
         f.hint && f.notice == null && f.ended == null -> Third.Says("Tap Receive for clipboard, hold to grab")
+        newer != null && f.why == Why.Recent -> newer
         f.count > 1 -> Third.Says("${digits(f.place + 1)} of ${digits(f.count)}", counts = true)
         else -> Third.Nothing
     }
@@ -147,7 +152,7 @@ fun front(f: Facts): Front {
             // Before anything was read there is nothing to say about it.
             f.loading -> Front("", note = news.orEmpty(), third = waits ?: Third.Nothing, left = Act.Library, right = Act.Receive)
             else -> Front(
-                "Nothing here yet", note = news.orEmpty(), third = waits ?: Third.Nothing,
+                "Nothing here yet", note = news.orEmpty(), third = waits ?: newer ?: Third.Nothing,
                 left = if (f.shut) Act.Library else null, main = if (f.shut) Act.Allow else Act.Library, right = Act.Receive,
             )
         }

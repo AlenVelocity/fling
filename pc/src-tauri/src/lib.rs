@@ -22,6 +22,7 @@ mod still;
 mod storage;
 mod throws;
 mod ui;
+mod update;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -303,6 +304,8 @@ pub fn run() {
             permit::permit_ask,
             permit::permit_now,
             permit::permit_close,
+            update::update_get,
+            update::update_later,
             overlay_let_go,
             overlay_grab_cleared,
             reveal,
@@ -403,6 +406,7 @@ fn setup(app: &mut tauri::App) -> anyhow::Result<()> {
         });
     }
 
+    update::look(&ctx);
     tauri::async_runtime::spawn(listen(ctx));
     Ok(())
 }

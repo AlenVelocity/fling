@@ -1,6 +1,6 @@
 [package]
 name = "fling"
-version = "0.2.0"
+version = "0.2.1"
 description = "Fling: throw things from your phone onto your computer"
 authors = ["Alen"]
 license = "MIT"
@@ -43,6 +43,9 @@ tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "sync", "tim
 # Carrying a file out of a window, and Fling onto a list in System Settings.
 # 2.2 is the same on both, but wants a newer Tauri.
 drag = "=2.1.1"
+# Asks GitHub once a day whether there is a newer Fling (src/update.rs), with the
+# system's own TLS.
+ureq = { version = "3.6", default-features = false, features = ["native-tls"] }
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 
 # What a grab uses to ask Windows what is on screen (src/grab_windows.rs).
