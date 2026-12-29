@@ -57,22 +57,19 @@ internal data class Shown(
 )
 
 internal fun FlingViewModel.shown(computer: Computer) = Shown(
-    computer.id, computer.name, standing(computer), computer.displays,
-    // Where things land by themselves is only known without the phone's help.
-    if (computer === target) aimOnDesk ?: computer.spot() else computer.spot(), computer === facing,
+    computer.id, computer.name, standing(computer), computer.displays, landsOn(computer), computer === facing,
 )
 
 @Composable
 internal fun Computers(vm: FlingViewModel, fit: Fit, go: (Page?) -> Unit, close: () -> Unit) {
     val mine = vm.listed.filter { vm.isKnown(it) || it.isLinked }
     val scope = rememberCoroutineScope()
-    val now = vm.target
     ComputersPage(
         fit, mine.map(vm::shown), buttons = !vm.motionOn, dark = vm.dark,
-        aim = when {
-            now == null || now.displays.isEmpty() || !vm.motionOn || !vm.sensorsAvailable -> null
-            now.calibrated -> "Aim again"
-            else -> "Aim at your screens"
+        aim = when (vm.placed) {
+            null -> null
+            true -> "Aim again"
+            false -> "Aim at your screens"
         },
         onChoose = { i ->
             vm.choose(mine[i])

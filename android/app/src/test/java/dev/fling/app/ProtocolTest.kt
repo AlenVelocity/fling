@@ -66,7 +66,7 @@ class ProtocolTest {
     }
 
     @Test
-    fun `an uncalibrated throw sends aim as null, not as a missing field`() {
+    fun `a throw that is aimed nowhere sends aim as null, not as a missing field`() {
         val msg = JSONObject(Protocol.throwText("t1", null, 0f, "hi"))
         assertTrue(msg.has("aim"))
         assertTrue(msg.isNull("aim"))

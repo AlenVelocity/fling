@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import dev.fling.app.motion.Angles
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -12,7 +13,7 @@ import java.util.UUID
 /**
  * The few things Fling remembers between launches: who this phone is, the
  * token for each computer it has paired with (PROTOCOL.md section 3), where
- * each of those computers was last reached, and how to aim at them.
+ * each of those computers was last reached, and which way they are.
  */
 class Store(private val prefs: SharedPreferences) {
     constructor(context: Context) : this(context.getSharedPreferences("fling", Context.MODE_PRIVATE))
@@ -64,16 +65,33 @@ class Store(private val prefs: SharedPreferences) {
             prefs.edit().putBoolean("dark", value).apply()
         }
 
-    /**
-     * A calibration, kept per computer and per arrangement of its monitors.
-     * [layout] names the arrangement (see `Computer.layout`), so when a
-     * monitor is switched off and on again, or the app is restarted, the
-     * calibration made for that arrangement comes back by itself.
-     */
-    fun calibrationFor(pcId: String, layout: String): String? = prefs.getString("calibration_${pcId}_$layout", null)
+    /** Which way each computer is, by its id, as angles from one to the next (motion/Room.kt). */
+    var ways: Map<String, Angles>
+        get() {
+            val saved = runCatching { JSONObject(prefs.getString("ways", null) ?: "{}") }.getOrNull() ?: return emptyMap()
+            return saved.keys().asSequence().mapNotNull { id ->
+                val one = saved.optJSONArray(id) ?: return@mapNotNull null
+                val yaw = one.optDouble(0).toFloat()
+                val pitch = one.optDouble(1).toFloat()
+                if (yaw.isFinite() && pitch.isFinite()) id to Angles(yaw, pitch) else null
+            }.toMap()
+        }
+        set(value) {
+            val all = JSONObject()
+            for ((id, way) in value) all.put(id, JSONArray().put(way.yaw.toDouble()).put(way.pitch.toDouble()))
+            prefs.edit().putString("ways", all.toString()).apply()
+        }
 
-    fun saveCalibration(pcId: String, layout: String, mapping: String) {
-        prefs.edit().putString("calibration_${pcId}_$layout", mapping).apply()
+    /**
+     * Before 0.2.2 a direction was kept for every screen, measured against
+     * the compass. Those are of no use any more. True the one time that there
+     * were some, so that it can be said.
+     */
+    fun dropCalibrations(): Boolean {
+        val old = prefs.all.keys.filter { it.startsWith("calibration_") }
+        if (old.isEmpty()) return false
+        prefs.edit().also { edit -> old.forEach(edit::remove) }.apply()
+        return true
     }
 
     /**
@@ -104,12 +122,13 @@ class Store(private val prefs: SharedPreferences) {
         prefs.edit().putString("known_pcs", saved.toString()).apply()
     }
 
-    /** Forgets the computer [id]: its token and where it was. */
+    /** Forgets the computer [id]: its token, where it was reached and which way it is. */
     fun forgetPc(id: String) {
         val left = knownPcs().filter { it.id != id }
         prefs.edit().remove("known_pcs").apply()
         for (pc in left) rememberPc(pc.id, pc.name, pc.hosts.first(), pc.port)
         forgetToken(id)
+        if (id in ways) ways -= id
         if (lastTarget == id) lastTarget = null
     }
 

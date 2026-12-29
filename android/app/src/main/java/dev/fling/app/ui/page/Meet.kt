@@ -253,7 +253,7 @@ internal fun Pair(vm: FlingViewModel, fit: Fit, go: (Page?) -> Unit, back: (() -
         paired = true
         vm.choose(one)
         delay(750)
-        go(if (vm.motionOn && vm.sensorsAvailable && one.displays.isNotEmpty() && !one.calibrated) Page.Aim else null)
+        go(if (vm.placed == false) Page.Aim else null)
     }
     val said = (now?.state as? LinkState.EnteringCode)?.message
     LaunchedEffect(said) {

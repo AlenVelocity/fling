@@ -13,13 +13,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.fling.app.motion.AimLog
 import dev.fling.app.motion.Angles
-import dev.fling.app.motion.Calibration
-import dev.fling.app.motion.CalibrationResult
+import dev.fling.app.motion.DEGREE
 import dev.fling.app.motion.DeskPoint
 import dev.fling.app.motion.GrabAimer
 import dev.fling.app.motion.MotionSensors
-import dev.fling.app.motion.Pointing
-import dev.fling.app.motion.isNearDesk
+import dev.fling.app.motion.Room
+import dev.fling.app.motion.mainOf
 import dev.fling.app.motion.nearestOnDesk
 import dev.fling.app.net.Discovery
 import dev.fling.app.net.FoundPc
@@ -55,17 +54,16 @@ class Landed(val on: Computer)
 
 /** The screen, as far as the view model has something to tell it. */
 interface Screen {
-    /** The phone was flicked. [aimedAt] is where it pointed just before. */
-    fun flicked(strength: Float, aimedAt: Angles?)
+    /** The phone was flicked, at the target. */
+    fun flicked(strength: Float)
 
     /** Something that was thrown and never was in the hand did not get there. */
     fun cameBack(item: Held)
 }
 
 /**
- * What letting go of the Grab button would take, as the computer reports
- * it. [kind] is one of PROTOCOL.md's words: link, file, image, window,
- * screen or region.
+ * What letting go of Receive would take, as the computer reports it. [kind] is
+ * one of PROTOCOL.md's words: link, file, image, window or screen.
  */
 data class GrabTarget(val kind: String, val label: String)
 
@@ -94,9 +92,12 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
     /** Everything on its way. What the screen needs of it is in SendControls.kt. */
     internal val sends: Sends = Sends(SendService.Keeper(app) { number -> sends.find(number).forEach(::stopSending) })
 
-    val sensors = MotionSensors(app, ::onFlick, ::onPullGesture).also {
-        it.onAnchored = ::onAnchored
+    val sensors = MotionSensors(app, ::onFlick, ::onPullGesture, ::onMovement).also {
+        it.onLost = ::onRoomLost
     }
+
+    /** Which way each computer is from here. */
+    private val room = Room().also { it.ways = store.ways }
 
     /** The aim diary. Null when FlingConfig.RECORD_AIM_LOG is off. */
     private val aimLog: AimLog? = if (FlingConfig.RECORD_AIM_LOG) AimLog(app) else null
@@ -143,11 +144,6 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
 
     /** The computer showing a pairing code that is waiting to be typed here. */
     val pairing: Computer? get() = computers.firstOrNull { it.state is LinkState.EnteringCode }
-
-    /** The monitors of the computer being calibrated, or else of the target. */
-    val displays: List<PcDisplay> get() = (calibrating ?: target)?.displays ?: emptyList()
-
-    val calibrated: Boolean get() = target?.calibrated == true
 
     private val hands = Hand(changed = ::noteCaught, gone = ::letGo)
 
@@ -205,21 +201,32 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
     /** "Later" was tapped for that one. It is only told to somebody who looks for it. */
     val updatePutOff: Boolean get() = heard.later == update?.version
 
-    /** While calibrating: which display is being pointed at. Null otherwise. */
-    var calibrationStep: Int? by mutableStateOf(null)
+    /** The page for aiming is open: the computer to point at now. Null once all of them were. */
+    var aimingAt: Computer? by mutableStateOf(null)
         private set
 
-    /** While calibrating: the computer whose screens are being pointed at. */
-    var calibrating: Computer? by mutableStateOf(null)
+    /** All of them were pointed at, and that came out right. */
+    var aimingDone: Boolean by mutableStateOf(false)
         private set
 
-    var calibrationError: String? by mutableStateOf(null)
+    var aimingError: String? by mutableStateOf(null)
         private set
 
     /**
-     * Where a throw would land, for the little map: where the phone points,
-     * or with motion off the spot that was tapped on the map.
+     * Whether pointing tells the computers that are here apart. Null when there
+     * is nothing to tell apart, or nothing to point with.
      */
+    val placed: Boolean?
+        get() {
+            if (!motionOn || !sensors.available) return null
+            val here = pointable()
+            return if (here.size < 2) null else here.all { it.id in ways }
+        }
+
+    /** The same as in [room], for the screen. */
+    private var ways: Set<String> by mutableStateOf(room.ways.keys)
+
+    /** While grabbing: where the marker is. */
     var aimOnDesk: DeskPoint? by mutableStateOf(null)
         private set
 
@@ -250,10 +257,6 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
     var grabTarget: GrabTarget? by mutableStateOf(null)
         private set
 
-    /** While grabbing: a box is being drawn with the thumb. */
-    var grabDrawingBox: Boolean by mutableStateOf(false)
-        private set
-
     /** While grabbing: the phone points away from the desk, so letting go cancels. */
     var grabOffDesk: Boolean by mutableStateOf(false)
         private set
@@ -264,11 +267,6 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
     val grabByPointing: Boolean get() = motionOn && sensors.available
 
     // ---- private bookkeeping ----------------------------------------------------
-
-    private val samples = mutableListOf<Pair<PcDisplay, Angles>>()
-
-    /** When the sensors were last switched on, on the uptime clock. */
-    private var sensorsOnAtMs = 0L
 
     /** Until this moment (uptime clock) the target shows the aim marker even with an empty hand. */
     private var showAimUntilMs = 0L
@@ -288,6 +286,25 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
     /** The computer the phone was last seen pointing at. See [followPointing]. */
     private var pointedAt: Computer? = null
 
+    /** The one it has just begun to point at, and since when. */
+    private var turningTo: Computer? = null
+    private var turningSinceMs = 0L
+
+    /** Until then (uptime clock) a flick is on its way, and swings the phone about. */
+    private var holdTargetUntilMs = 0L
+
+    /** What looks like a flick or a yank just now: whom it is for, and where the phone pointed as it began. */
+    private class Movement(val on: Computer?, val aim: Angles?)
+
+    private var movement: Movement? = null
+
+    /** When the app came to the front (uptime clock). */
+    private var frontSinceMs = 0L
+
+    /** Whom the page for aiming is about, and where the phone pointed for each. */
+    private var aimingAll: List<Computer> = emptyList()
+    private val taps = LinkedHashMap<String, Angles>()
+
     /** The app is on the screen. */
     var foreground: Boolean by mutableStateOf(false)
         private set
@@ -304,6 +321,10 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
     private var grabSteered = false
     private var grabSentMs = 0L
     private var grabOn: Computer? = null
+    private var leaningSinceMs = 0L
+
+    /** Where the phone pointed for the middle of the screen that the last grab was on. */
+    private var grabbedFrom: Angles? = null
 
     /** The computer a pull or a grab is waiting on. */
     private var reachingFrom: Computer? = null
@@ -330,8 +351,9 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
 
     fun onForeground() {
         foreground = true
+        frontSinceMs = SystemClock.uptimeMillis()
+        main.removeCallbacks(restSensors)
         sensors.start()
-        sensorsOnAtMs = SystemClock.uptimeMillis()
         aimLog?.write('S', "start")
         discovery.start()
         typed = store.manualAddress?.let(::addressOf)
@@ -351,14 +373,15 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
 
     fun onBackground() {
         foreground = false
-        sensors.stop()
-        aimLog?.write('S', "stop")
         discovery.stop()
         discovered = emptyList()
         main.removeCallbacksAndMessages(null)
+        // Somebody who only looked at something else and comes back finds that
+        // the phone still knows which way the computers are.
+        main.postDelayed(restSensors, SENSORS_REST_MS)
         // What would have cleared it is gone too.
         notice = null
-        if (calibrationStep != null) cancelCalibration()
+        cancelAiming()
         grabCancel()
         // What is being sent goes on. The rest is connected again on return.
         for (computer in computers) if (!sends.isSendingTo(computer)) computer.disconnect()
@@ -367,7 +390,10 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
         targetChosen = false
         wished = null
         pointedAt = null
+        movement = null
     }
+
+    private val restSensors = Runnable { sensors.stop() }
 
     // ---- a newer Fling (net/Update.kt) ------------------------------------------------
 
@@ -397,6 +423,8 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
     }
 
     override fun onCleared() {
+        main.removeCallbacks(restSensors)
+        sensors.stop()
         for (computer in computers) {
             lost(computer)
             computer.link.disconnect()
@@ -463,7 +491,7 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
     private fun forget(computer: Computer) {
         if (computer === grabOn) endGrab()
         if (computer === reachingFrom) reaching = false
-        if (computer === calibrating) endCalibration()
+        if (computer in aimingAll) cancelAiming()
         if (computer === pointedAt) pointedAt = null
         if (computer === wished) wished = null
         lost(computer)
@@ -481,6 +509,7 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
      */
     fun forgetForGood(computer: Computer) {
         store.forgetPc(computer.id)
+        knowWays(store.ways)
         if (typed?.let { isSame(computer, it) } == true) {
             typed = null
             store.manualAddress = null
@@ -518,7 +547,10 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
 
     /** Everything goes to [computer] from now on, or does as soon as it answers. */
     fun choose(computer: Computer) {
-        if (grabbing || calibrationStep != null) return
+        if (grabbing || aimingAt != null) return
+        // Whoever taps a name is going to point there.
+        room.told(computer.id)
+        aimLog?.write('N', computer.name)
         wished = computer
         if (computer.isLinked) aimAt(computer) else moveTarget(null)
     }
@@ -539,7 +571,6 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
             before.markerShown = false
         }
         target = next
-        aimOnDesk = null
     }
 
     /**
@@ -563,28 +594,102 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
     /**
      * With motion on, the computer the phone points at becomes the target.
      *
-     * Only a change of mind counts: swinging from one computer's screens to
-     * another's. Holding the phone still never undoes a tap on a computer's
-     * name, so a computer that is not calibrated yet can still be chosen.
+     * Only a change of mind counts: turning from one computer to another.
+     * Holding the phone still never undoes a tap on a computer's name, so one
+     * that nobody has pointed at yet can still be chosen.
      */
     private fun followPointing() {
-        if (!motionOn || grabbing || calibrationStep != null) return
-        val linked = computers.filter { it.isLinked }
-        if (linked.size < 2) return
-        // The aim while the hand was last still: a flick or a yank swings
-        // the phone about, and that must not pick another computer.
-        val aim = sensors.steadyAim ?: sensors.aim ?: return
-        val offBy = linked.map { it.offBy(aim, sensors.anchored) }
-        val before = pointedAt?.let { linked.indexOf(it) }?.takeIf { it >= 0 }
-        val now = Pointing.choose(offBy, before)?.let { linked[it] }
-        if (now === pointedAt) return
-        pointedAt = now
-        if (now == null || now === target) return
-        aimAt(now)
+        if (!motionOn || grabbing || aimingAt != null) return
+        val now = SystemClock.uptimeMillis()
+        if (!room.sure) {
+            // The first thing it is pointed at is the target, and that shows
+            // itself. If it is the wrong one, that can be seen at once.
+            val on = target ?: return
+            // Another one only answered first. The one used last has a moment too.
+            if (!targetChosen && on.id != store.lastTarget && now - frontSinceMs < LAST_ONE_MS &&
+                computers.any { it.id == store.lastTarget }
+            ) return
+            val aim = sensors.aim ?: return
+            room.look(aim, sensors.still, now, on.id)
+            if (!room.sure) return
+            pointedAt = on
+            // Whoever answers later does not take its place.
+            aimAt(on)
+            showAimUntilMs = maxOf(showAimUntilMs, now + FlingConfig.SHOW_AIM_AFTER_SWITCH_MS)
+            aimLog?.write('L', describe(aim), on.name)
+            return
+        }
+        if (now < holdTargetUntilMs) return
+        val next = pointed(sensors.heldAim ?: return)
+        if (next == null || next === pointedAt) {
+            turningTo = null
+            return
+        }
+        if (next !== turningTo) {
+            turningTo = next
+            turningSinceMs = now
+        }
+        if (now - turningSinceMs < FlingConfig.TARGET_DWELL_MS) return
         // A tick in the hand and, for a moment, the dot on the screen now
         // aimed at: you are looking at the computers, not at the phone.
-        haptics.tick()
-        showAimUntilMs = maxOf(showAimUntilMs, SystemClock.uptimeMillis() + FlingConfig.SHOW_AIM_AFTER_SWITCH_MS)
+        if (turnTo(next)) haptics.tick()
+        showAimUntilMs = maxOf(showAimUntilMs, now + FlingConfig.SHOW_AIM_AFTER_SWITCH_MS)
+    }
+
+    /** Those the phone could point at. */
+    private fun pointable() = computers.filter { it.isLinked && it.displays.isNotEmpty() }
+
+    /**
+     * Whom a movement or a hold is for that begins with the phone pointing at
+     * [aim]: another computer than before if it has just turned there, or else
+     * the target, which may have been chosen by its name.
+     */
+    private fun meant(aim: Angles?): Computer? {
+        if (!room.sure || aim == null) return target
+        return pointed(aim)?.takeIf { it !== pointedAt } ?: target
+    }
+
+    /** Something is done to [on], with the phone pointing at [aim]. That makes it the target for good. */
+    private fun settle(on: Computer, aim: Angles?) {
+        if (!room.sure) {
+            room.acted(on.id, aim)
+            pointedAt = on
+        }
+        if (on !== target) turnTo(on) else aimAt(on)
+    }
+
+    /** The one it points at with [aim], which is the one from before unless another is clearly nearer. */
+    private fun pointed(aim: Angles): Computer? {
+        val here = pointable()
+        val id = room.pointsAt(aim, here.associate { it.id to it.displays }, pointedAt?.id)
+        return here.firstOrNull { it.id == id }
+    }
+
+    /** The phone was turned to [next]. True if things went to another one until now. */
+    private fun turnTo(next: Computer): Boolean {
+        turningTo = null
+        pointedAt = next
+        if (next === target) return false
+        aimAt(next)
+        aimLog?.write('W', describe(sensors.heldAim), next.name)
+        return true
+    }
+
+    /** The sensors were off. What is pointed at next is where things go, as after opening the app. */
+    private fun onRoomLost() {
+        room.lost()
+        aimer?.startOver()
+        grabbedFrom = null
+        movement = null
+        // The taps so far were measured from another north.
+        if (taps.isNotEmpty()) aimOver("The phone lost its way there. Once more, from this ring.")
+        aimLog?.write('S', "lost")
+    }
+
+    private fun knowWays(all: Map<String, Angles>) {
+        room.ways = all
+        ways = all.keys
+        if (store.ways != all) store.ways = all
     }
 
     // ---- Computer.Owner: news from the connections ---------------------------------------
@@ -594,7 +699,7 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
             is LinkState.Searching -> {
                 if (computer === grabOn) endGrab()
                 if (computer === reachingFrom) reaching = false
-                if (computer === calibrating) endCalibration()
+                if (computer in aimingAll) cancelAiming()
                 lost(computer)
                 computer.failures++
                 if (wanted().none { isSame(computer, it) }) {
@@ -609,7 +714,10 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
             is LinkState.Linked, is LinkState.NeedsPairing -> {
                 computer.failures = 0
                 if (!keepOneOf(computer)) return
-                if (state is LinkState.Linked) remember(computer)
+                if (state is LinkState.Linked) {
+                    remember(computer)
+                    sayAimAnew()
+                }
             }
             else -> {}
         }
@@ -646,21 +754,15 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
     }
 
     override fun onDisplays(computer: Computer) {
-        aimLog?.write('K', if (computer.calibrated) "restored" else "none for this layout", computer.name, computer.layout)
-        if (computer === target) aimOnDesk = null
-        if (computer === calibrating) cancelCalibration()
+        if (computer in aimingAll) cancelAiming()
+        // The marker was on screens that are not there any more, or not there.
+        if (computer === grabOn) grabCancel()
+        sayAimAnew()
     }
 
-    /**
-     * The compass anchor was just measured and every yaw jumped by [shift].
-     * Each computer's calibration moves along with it.
-     */
-    private fun onAnchored(shift: Float) {
-        aimer?.startOver()
-        aimLog?.write('A', "%.1f".format(Math.toDegrees(shift.toDouble())))
-        for (computer in computers) {
-            computer.onAnchored(shift)?.let { aimLog?.write('K', it, computer.name) }
-        }
+    /** Once, to somebody whose directions are from before 0.2.2. */
+    private fun sayAimAnew() {
+        if (placed == false && store.dropCalibrations()) say("Pointing is steadier now. Aim at your screens once more.")
     }
 
     override fun onLanded(computer: Computer, throwId: String) {
@@ -714,6 +816,10 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
         if (items.isEmpty()) {
             say(if (grabbed) "Nothing came back" else "${computer.name}'s clipboard is empty.")
             return
+        }
+        if (grabbed) {
+            val by = room.nudge(computer.id, grabbedFrom)
+            if (by != 0f) aimLog?.write('D', "%.1f".format(by / DEGREE), computer.name)
         }
         // A link that was pointed at is wanted on this phone's screen, not
         // in the hand: open it straight away.
@@ -781,7 +887,7 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
         if (on == motionOn) return
         motionOn = on
         store.motionGestures = on
-        if (!on && calibrationStep != null) cancelCalibration()
+        if (!on) cancelAiming()
         say(if (on) "Flick, yank and point are on." else "Buttons only. The phone can stay on the desk.")
     }
 
@@ -790,18 +896,20 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
         val on = target ?: return
         if (on.displays.isEmpty()) return
         on.chosenSpot = nearestOnDesk(point, on.displays)
-        aimOnDesk = on.chosenSpot
     }
 
     /**
-     * Where something thrown at [on] right now would land, in desktop
-     * pixels. Null leaves it to the computer, which uses the middle of its
-     * main monitor.
+     * Where something thrown at [on] lands: the middle of its main monitor, or
+     * with motion off the spot that was tapped.
      */
-    internal fun landingPoint(on: Computer, aimedAt: Angles? = sensors.aim): Pair<Float, Float>? {
-        val point = if (motionOn) on.pointAt(aimedAt, sensors.anchored) else on.chosenSpot
-        return point?.let { it.x to it.y }
-    }
+    fun landsOn(on: Computer): DeskPoint? = if (motionOn) on.middle else on.spot
+
+    /**
+     * The same, as the computer is told. Null leaves it to the computer, which
+     * takes the same middle, and knows best where that is if its screens have
+     * just changed.
+     */
+    internal fun landingPoint(on: Computer): Pair<Float, Float>? = if (motionOn) null else on.chosenSpot?.let { it.x to it.y }
 
     // ---- sensors -----------------------------------------------------------------------
 
@@ -815,8 +923,38 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
     /** While a grab is steered by the phone: every reading of where it points. */
     private fun onGrabReading(aim: Angles, timeMs: Long) {
         val grab = aimer ?: return
+        val on = grabOn ?: return
         grab.onAim(aim, timeMs)
-        sendGrabMarker(grab)
+        if (grab.pointing) room.acted(on.id, grab.from)
+        if (!goOver(grab, on, aim, timeMs)) sendGrabMarker(grab)
+    }
+
+    /**
+     * Turned past the edge of one computer's screens and to another's, the
+     * marker goes on over there, and begins in the middle again. So it does
+     * when the phone was still being read or turned as Receive was pressed, and
+     * ends up at another one than before. True if it did.
+     */
+    private fun goOver(grab: GrabAimer, on: Computer, aim: Angles, timeMs: Long): Boolean {
+        val next = if (on.id in room.ways && (grab.arrived || grab.leaning || grab.atEdge)) pointed(aim) else null
+        if (next == null || next === on || !room.isAcross(next.id, aim, next.displays)) {
+            leaningSinceMs = 0L
+            return false
+        }
+        if (leaningSinceMs == 0L) leaningSinceMs = timeMs
+        val wait = if (grab.leaning) FlingConfig.GRAB_OVER_MS else FlingConfig.GRAB_EDGE_MS
+        if (!grab.arrived && timeMs - leaningSinceMs < wait) return false
+        leaningSinceMs = 0L
+        aimer = GrabAimer.byHand(aim, next.displays, sensors.turning) ?: return false
+        on.link.grabOff()
+        grabOn = next
+        grabTarget = null
+        grabOffDesk = false
+        grabSentMs = 0L
+        turnTo(next)
+        haptics.tick()
+        aimLog?.write('G', "over", describe(aim), next.name)
+        return true
     }
 
     /**
@@ -831,10 +969,7 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
             if (FlingConfig.SHOW_TUNING_READOUT) logTuning()
 
             followPointing()
-            val on = target
-            val point = on?.let { if (motionOn) it.pointAt(sensors.aim, sensors.anchored) else it.spot() }
-            aimOnDesk = point
-            keepAimHonest()
+            keepDiary()
 
             val grab = aimer
             if (grab != null) {
@@ -842,16 +977,16 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
                 sendGrabMarker(grab)
                 return
             }
-            if (on == null) return
+            val on = target ?: return
+            val point = landsOn(on)
 
             // The computer draws the marker only while there is something to
-            // throw and, when pointing, only while the phone points at or near
-            // its desk.
+            // throw and, when pointing, only while the phone points there.
             val show = point != null &&
                 (ready || SystemClock.uptimeMillis() < showAimUntilMs) &&
-                calibrationStep == null &&
+                aimingAt == null &&
                 on.isLinked &&
-                (!motionOn || isNearDesk(point, on.displays, FlingConfig.AIM_OFF_DESK_MARGIN))
+                (!motionOn || pointsTo(on))
             if (show) {
                 on.link.sendAim(point.x, point.y)
                 on.markerShown = true
@@ -862,26 +997,21 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
         }
     }
 
-    /**
-     * Once a second: a line in the aim diary, and a check that a restored
-     * calibration is not left waiting for a compass that never settles.
-     */
-    private fun keepAimHonest() {
-        val now = SystemClock.uptimeMillis()
-        if (now - lastDiaryMs < 1000) return
-        lastDiaryMs = now
-        if (motionOn && sensors.available) aimLog?.write('T', sensors.describeAim())
-
-        if (!motionOn || sensors.anchored || now - sensorsOnAtMs <= COMPASS_PATIENCE_MS) return
-        val waiting = computers.filter { it.waitsForCompass }
-        if (waiting.isEmpty()) return
-        // The kept calibrations need the compass, and the compass is not to
-        // be trusted here right now. Better to say so than to throw at the
-        // wrong place. They stay stored for next time.
-        for (computer in waiting) computer.dropCalibration()
-        aimLog?.write('K', "dropped, compass not trusted")
-        say("The compass is unsure here. Aim once more.")
+    /** The phone is held out to [on], and not just being read or lying there. */
+    private fun pointsTo(on: Computer): Boolean {
+        val aim = sensors.aim ?: return false
+        return aim.pitch / DEGREE in FlingConfig.SHOW_AIM_PITCH && !room.isTurnedAway(on.id, aim, on.displays)
     }
+
+    /** Once a second: a line in the aim diary. */
+    private fun keepDiary() {
+        val now = SystemClock.uptimeMillis()
+        if (aimLog == null || now - lastDiaryMs < 1000 || !motionOn || !sensors.available) return
+        lastDiaryMs = now
+        aimLog.write('T', describe(sensors.aim), if (room.sure) 1 else 0, target?.name)
+    }
+
+    private fun describe(aim: Angles?): String = if (aim == null) "," else "%.1f,%.1f".format(aim.yaw / DEGREE, aim.pitch / DEGREE)
 
     private fun sendGrabMarker(grab: GrabAimer) {
         val on = grabOn ?: return
@@ -897,7 +1027,7 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
         val now = SystemClock.uptimeMillis()
         if (now - grabSentMs < 1000L / FlingConfig.GRAB_UPDATES_PER_SECOND) return
         grabSentMs = now
-        on.link.sendGrabAim(grab.marker.x, grab.marker.y, grab.box)
+        on.link.sendGrabAim(grab.marker.x, grab.marker.y)
     }
 
     /**
@@ -916,32 +1046,54 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
         Log.i("Fling", "movement ${d.movement}: $readings -> ${d.verdict}")
     }
 
-    private fun onFlick(strength: Float, aimedAt: Angles?) {
-        if (!motionOn || grabbing || calibrationStep != null || !ready) return
-        screen?.flicked(strength, aimedAt)
+    /** Whether moving the phone does anything now. */
+    private val listens get() = foreground && motionOn && !grabbing && aimingAt == null
+
+    /**
+     * Something begins that may be a flick or a yank. It is for whom the phone
+     * points at now, also if it had turned there only a moment before, and
+     * also if it is somewhere else by the time that it is known.
+     */
+    private fun onMovement() {
+        movement = if (listens) sensors.heldAim.let { Movement(meant(it), it) } else null
+    }
+
+    private fun onFlick(strength: Float) {
+        val begun = movement ?: return
+        movement = null
+        if (!listens || !ready) return
+        val on = begun.on
+        // It went away in that moment. No other one gets it instead.
+        if (on != null && !on.isLinked) return haptics.refused()
+        if (on != null) settle(on, begun.aim)
+        // From here on, until it has left, nothing changes that.
+        holdTargetUntilMs = SystemClock.uptimeMillis() + HOLD_TARGET_MS
+        aimLog?.write('F', describe(begun.aim), on?.name, "%.2f".format(strength))
+        screen?.flicked(strength)
     }
 
     private fun onPullGesture() {
-        if (!motionOn || grabbing || calibrationStep != null || hand.isNotEmpty() || browsing) return
-        pull()
+        val begun = movement ?: return
+        movement = null
+        if (!listens || hand.isNotEmpty() || browsing) return
+        pull(begun.on)
     }
 
     // ---- throwing -----------------------------------------------------------------------
 
     /**
-     * Throws [items] at the target. [strength] is 0 to 1; [aimedAt] is where
-     * the phone pointed, if that was a moment ago. Null when they are on their
-     * way. Otherwise everything is still here, and this is why: [NOBODY], or
-     * something to read.
+     * Throws [items] at the target. [strength] is 0 to 1. Null when they are on
+     * their way. Otherwise everything is still here, and this is why: [NOBODY],
+     * or something to read.
      */
-    fun throwThese(items: List<Held>, strength: Float, aimedAt: Angles? = sensors.aim): String? {
+    fun throwThese(items: List<Held>, strength: Float): String? {
         val on = target
         val why = if (on == null) NOBODY else whyNot(items, on)
         if (on == null || why != null) {
             haptics.refused()
             return why
         }
-        val ids = on.link.throwItems(items, landingPoint(on, aimedAt), strength, thumbs)
+        val ids = on.link.throwItems(items, landingPoint(on), strength, thumbs)
         if (ids.size != items.size) {
             haptics.refused()
             return NOBODY
@@ -992,9 +1144,10 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
     // ---- pulling ---------------------------------------------------------------------------
 
     /** Asks the target for its clipboard, or the text selected there. */
-    fun pull() {
+    fun pull() = pull(target)
+
+    private fun pull(on: Computer?) {
         if (reaching) return
-        val on = target
         if (on == null) {
             refuse("Not linked to a computer yet.")
             return
@@ -1020,30 +1173,30 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
 
     // ---- grabbing: hold the button, pick something on the screen, let go ----------------------
 
-    /** The Grab button went down. Returns false when a grab cannot start now. [byHand]: the phone may steer it. */
+    /** Receive is held. Returns false when a grab cannot start now. [byHand]: the phone may steer it. */
     fun grabStart(byHand: Boolean = true): Boolean {
-        if (grabbing || reaching || calibrationStep != null) return false
-        val on = target
+        if (grabbing || reaching || aimingAt != null) return false
+        val steered = byHand && grabByPointing
+        // It may have turned to another one only just now.
+        val on = if (steered && SystemClock.uptimeMillis() >= holdTargetUntilMs) meant(sensors.heldAim) else target
         if (on == null) {
             refuse("Not linked to a computer yet.")
             return false
         }
-        if (on.displays.isEmpty()) return false
-        val aim = sensors.rawAim.takeIf { byHand && grabByPointing }
-        aimer = if (aim != null) {
-            GrabAimer.byHand(aim, on.calibration(sensors.anchored), on.displays)
-        } else {
-            GrabAimer.byThumb(on.spot() ?: return false, on.displays)
-        }
-        grabSteered = aim != null
-        if (grabSteered) sensors.onReading = ::onGrabReading
+        val aim = sensors.rawAim
+        val grab = if (steered) GrabAimer.byHand(aim, on.displays, sensors.turning) else on.spot?.let { GrabAimer.byThumb(it, on.displays) }
+        aimer = grab ?: return false
+        grabSteered = steered
+        if (steered) sensors.onReading = ::onGrabReading
+        // Nobody who answers during the hold becomes the target instead.
+        if (on !== target) turnTo(on) else aimAt(on)
         grabOn = on
-        // Nothing may shift under a marker that is being placed with care.
-        sensors.anchorFrozen = true
+        leaningSinceMs = 0L
         grabbing = true
         grabTarget = null
-        grabDrawingBox = false
         grabOffDesk = false
+        aimOnDesk = grab.marker
+        aimLog?.write('G', "start", describe(aim), on.name)
         if (on.markerShown) {
             on.link.aimOff()
             on.markerShown = false
@@ -1052,21 +1205,16 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
         return true
     }
 
-    /** The thumb slid while holding. [dxDp] and [dyDp] are from where it pressed. */
+    /** With motion off: the thumb slid while holding. [dxDp] and [dyDp] are from where it pressed. */
     fun grabDrag(dxDp: Float, dyDp: Float) {
         val grab = aimer ?: return
+        if (grabSteered) return
         grab.onThumb(dxDp, dyDp, SystemClock.uptimeMillis())
-        if (grab.box != null && !grabDrawingBox) {
-            grabDrawingBox = true
-            haptics.tick()
-        }
-        // Steered by the thumb, the marker's place is remembered: the next
-        // grab, and the next throw, start from there.
-        if (!grabSteered) {
-            grabOn?.chosenSpot = grab.marker
-            aimOnDesk = grab.marker
-            sendGrabMarker(grab)
-        }
+        // The marker's place is remembered: the next grab, and the next throw,
+        // start from there.
+        grabOn?.chosenSpot = grab.marker
+        aimOnDesk = grab.marker
+        sendGrabMarker(grab)
     }
 
     /** A finger on the drawing of the screens, at [point]. A grab begins there, or goes there, however the phone is held. */
@@ -1086,9 +1234,11 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
             grabCancel()
             return
         }
-        val (point, box) = grab.release()
+        val point = grab.release()
+        grabbedFrom = grab.from
+        aimLog?.write('G', "take", describe(sensors.aim), on.name)
         endGrab()
-        if (!on.link.grab(point.x to point.y, box)) {
+        if (!on.link.grab(point.x to point.y)) {
             on.link.grabOff()
             return
         }
@@ -1099,6 +1249,7 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
     fun grabCancel() {
         if (aimer == null) return
         val on = grabOn
+        aimLog?.write('G', "leave", describe(sensors.aim), on?.name)
         endGrab()
         on?.link?.grabOff()
     }
@@ -1107,11 +1258,10 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
         aimer = null
         sensors.onReading = null
         grabOn = null
-        sensors.anchorFrozen = false
         grabbing = false
         grabTarget = null
-        grabDrawingBox = false
         grabOffDesk = false
+        aimOnDesk = null
     }
 
     // ---- what you can do with what is held --------------------------------------------------
@@ -1221,92 +1371,75 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
         if (!one.lent && !keeping && !scribe.isShutdown) scribe.execute { book.delete(path) }
     }
 
-    // ---- calibration ----------------------------------------------------------------------------
+    // ---- aiming once at each computer --------------------------------------------------------------
 
-    /** Calibrates the aim at the target's screens. Each computer is calibrated by itself. */
-    fun startCalibration() {
-        val on = target ?: return
-        if (on.displays.isEmpty()) return
-        samples.clear()
-        calibrationError = null
-        calibrating = on
-        calibrationStep = 0
-        on.link.aimOff()
-        on.markerShown = false
-        on.link.calibrate(on.displays[0].id)
+    /**
+     * Has somebody point at each computer in turn, so that the phone knows how
+     * far it turns from one to the next. With only one there is nothing to know.
+     */
+    fun startAiming() {
+        val all = pointable().sortedBy { it.name.lowercase() }.sortedByDescending { it === target }
+        aimingDone = false
+        aimingError = null
+        taps.clear()
+        if (all.size < 2) return
+        aimingAll = all
+        ringOn(all.first())
     }
 
-    /** The person says: "I am pointing at the middle of this display now." */
-    fun calibrationTap() {
-        val step = calibrationStep ?: return
-        val on = calibrating ?: return
+    /** Draws the ring on [next], and takes it away where it was. */
+    private fun ringOn(next: Computer?) {
+        aimingAt?.link?.calibrate(null)
+        aimingAt = next
+        val ring = mainOf(next?.displays.orEmpty()) ?: return
+        if (next?.markerShown == true) {
+            next.link.aimOff()
+            next.markerShown = false
+        }
+        next?.link?.calibrate(ring.id)
+    }
+
+    /** The person says: "I am pointing at the ring now." */
+    fun aimingTap() {
+        val on = aimingAt ?: return
         // Not where the phone points now: the tap has just knocked it. Where
         // it pointed in the moment before.
         val aim = sensors.aimBeforeTap() ?: return
-        val display = on.displays.getOrNull(step) ?: return
-
-        // How far the calibration in use until now would have put this tap
-        // from the middle it was aimed at. That is the error that had built
-        // up, and the diary is the only place it is ever seen.
-        val miss = on.pointAt(aim, sensors.anchored)
-            ?.let { "%.0f,%.0f".format(it.x - display.centerX, it.y - display.centerY) } ?: ","
-        aimLog?.write('C', display.id, sensors.describeAim(), miss, on.name)
-
-        samples += display to aim
+        aimLog?.write('P', describe(aim), on.name)
+        taps[on.id] = aim
         haptics.tick()
+        aimingAll.firstOrNull { it.id !in taps }?.let { return ringOn(it) }
 
-        if (step + 1 < on.displays.size) {
-            calibrationStep = step + 1
-            on.link.calibrate(on.displays[step + 1].id)
+        val wrong = room.place(taps)
+        if (wrong != null) {
+            aimOver(wrong)
             return
         }
-
-        when (val result = Calibration.solve(samples)) {
-            is CalibrationResult.Ok -> {
-                // Made against the compass anchor, it is good for as long
-                // as the monitors stay where they are, so it is kept.
-                val kept = sensors.anchored
-                on.calibrate(result.mapping, kept)
-                aimLog?.write(
-                    'K', if (kept) "calibrated, kept" else "calibrated, this session only",
-                    "%.0f".format(result.mapping.pixelsPerRadian), "%.0f".format(result.mapping.slantY), on.name,
-                )
-                endCalibration()
-                on.link.calibrate(null)
-                // The phone is pointing at this computer right now.
-                pointedAt = on
-                haptics.caught()
-                // Show the marker for a few seconds so the result can be
-                // checked by eye, without having to hold something first.
-                showAimUntilMs = SystemClock.uptimeMillis() + FlingConfig.SHOW_AIM_AFTER_CALIBRATION_MS
-                // With a second computer calibrated, pointing starts to
-                // choose between them. This is the moment to say so.
-                val choosable = computers.count { it.isLinked && it.calibrated } > 1
-                say(if (choosable) "Aim set. Point at a computer to choose it." else "Aim set. The dot on ${on.name} is your aim.")
-            }
-            is CalibrationResult.Failed -> {
-                aimLog?.write('K', "failed", result.reason)
-                // Start over from the first display, saying why.
-                samples.clear()
-                calibrationError = result.reason
-                calibrationStep = 0
-                on.link.calibrate(on.displays[0].id)
-                haptics.refused()
-            }
-        }
+        knowWays(room.ways)
+        store.dropCalibrations()
+        aimingDone = true
+        cancelAiming()
+        // The phone is pointing at this one right now.
+        pointedAt = on
+        aimAt(on)
+        haptics.caught()
+        showAimUntilMs = SystemClock.uptimeMillis() + FlingConfig.SHOW_AIM_AFTER_AIMING_MS
+        say("Aim set. Point at a computer to choose it.")
     }
 
-    fun cancelCalibration() {
-        val on = calibrating
-        endCalibration()
-        on?.link?.calibrate(null)
+    /** Over again from the first one, saying why. */
+    private fun aimOver(why: String) {
+        taps.clear()
+        aimingError = why
+        ringOn(aimingAll.first())
+        haptics.refused()
     }
 
-    private fun endCalibration() {
-        calibrationStep = null
-        calibrating = null
-        calibrationError = null
-        samples.clear()
+    fun cancelAiming() {
+        if (aimingAt != null) ringOn(null)
+        aimingAll = emptyList()
+        aimingError = null
+        taps.clear()
     }
 
     // ---- notices ------------------------------------------------------------------------------------
@@ -1343,8 +1476,17 @@ class FlingViewModel(app: Application) : AndroidViewModel(app), Computer.Owner {
         /** There is no computer to throw it at. */
         const val NOBODY = ""
 
-        /** How long a kept calibration waits for the compass before giving up. */
-        private const val COMPASS_PATIENCE_MS = 4000L
+        /** From a flick until what was thrown has left. */
+        private const val HOLD_TARGET_MS = 700L
+
+        /** So long after opening the app, the computer used last may still answer before another one is taken for it. */
+        private const val LAST_ONE_MS = 5000L
+
+        /**
+         * The sensors stay on for so long after the app has left the screen.
+         * Soon after that Android stops them by itself.
+         */
+        private const val SENSORS_REST_MS = 45_000L
 
         /** The wait before trying a computer again, times the failures so far. */
         private const val RETRY_MS = 1500L

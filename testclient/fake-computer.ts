@@ -27,7 +27,7 @@ const PORT = Number(option("port", "47810"));
 const CODE = option("code", "246810");
 const [WIDTH, HEIGHT] = option("size", "3024x1964").split("x").map(Number);
 // Made from the name, so the same pretend computer keeps its id (and the
-// phone its calibration) from one run to the next.
+// phone the way to it) from one run to the next.
 const SERVER_ID = createHash("sha256").update(NAME).digest("hex").slice(0, 8);
 const DISPLAYS = [{ id: 0, x: 0, y: 0, width: WIDTH, height: HEIGHT, scale: 2.0, primary: true }];
 

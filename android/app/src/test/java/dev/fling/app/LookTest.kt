@@ -1,6 +1,5 @@
 package dev.fling.app
 
-import android.content.SharedPreferences
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import dev.fling.app.net.Store
@@ -9,24 +8,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
-import java.lang.reflect.Proxy
 
 /** What a phone keeps, and that the screen follows it. Fling is yellow until somebody asks for the dark. */
 class LookTest {
-    /** What a phone keeps, in memory. */
-    private fun prefs(kept: MutableMap<String, Any?>): SharedPreferences {
-        val loader = javaClass.classLoader
-        lateinit var editor: SharedPreferences.Editor
-        editor = Proxy.newProxyInstance(loader, arrayOf(SharedPreferences.Editor::class.java)) { _, method, args ->
-            if (method.name.startsWith("put")) kept[args[0] as String] = args[1]
-            if (method.name == "remove") kept -= args[0] as String
-            if (method.name == "apply") null else editor
-        } as SharedPreferences.Editor
-        return Proxy.newProxyInstance(loader, arrayOf(SharedPreferences::class.java)) { _, method, args ->
-            if (method.name == "edit") editor else kept[args[0] as String] ?: args[1]
-        } as SharedPreferences
-    }
-
     @Test
     fun `it is yellow on a new phone and after an update`() {
         assertFalse(Store(prefs(HashMap())).dark)
