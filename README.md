@@ -4,7 +4,7 @@
 
 A pocket on your Android phone, with your photos, your files, whole albums and
 folders, or whatever you shared to it peeking out. Point the phone at a
-computer's screen and flick. It arrives where you aimed, and opens there. Yank
+computer's screen and flick. It lands on that screen, and opens there. Yank
 the phone back toward you and the computer's clipboard comes to the phone.
 Hold Receive, point at a link, a file or a window on the screen, let go, and
 that comes to the phone without being copied first.
@@ -33,7 +33,7 @@ version 1 of the protocol, but a mix of them has not been tried.
 | --- | --- | --- |
 | `Fling_x.y.z_x64-setup.exe` | Windows 10 or 11 | Run it. It is not code-signed, so SmartScreen warns: choose **More info**, then **Run anyway**. Allow it through Windows Firewall when asked |
 | `Fling_x.y.z_universal.dmg` | macOS 11 or later, Apple silicon and Intel | Quickest: run `curl -fsSL https://fling.alen.is/install.sh \| sh` in Terminal, which installs the latest release without the macOS warning. Or open the disk image and drag Fling to Applications. It is not notarised, so macOS refuses the first time: open System Settings > Privacy & Security, scroll down and choose **Open Anyway**. "On a Mac" below lists the permissions it asks for |
-| `Fling_x.y.z.apk` | Android 13 or later | Open it on the phone and allow your browser or file manager to install apps when Android asks. It goes over 0.1.0. Uninstall `Fling_0.2.0_test-key.apk` first: that one was signed with another key |
+| `Fling_x.y.z.apk` | Android 13 or later | Open it on the phone and allow your browser or file manager to install apps when Android asks. It goes over 0.1.0 and 0.2.1. Uninstall `Fling_0.2.0_test-key.apk` first: that one was signed with another key |
 
 Put the phone and the computers on the same Wi-Fi, open Fling on each, and
 follow "Pair the phone with the PC" below.
@@ -281,7 +281,7 @@ this one. It is signed with your own key if `~/.gradle/gradle.properties` names
 one (the top of [android/app/build.gradle.kts](android/app/build.gradle.kts)
 says how), and with the debug key otherwise. Android refuses to install an APK
 over one signed with a different key: uninstall the old one first, which also
-forgets its pairings and calibrations.
+forgets its pairings.
 
 To install it, turn on Developer options and USB debugging on the phone,
 connect it by USB, accept the prompt on the phone, then:
@@ -333,50 +333,55 @@ There are two ways to choose it:
 
 So to move something from the PC to the Mac: point at the PC and yank (or
 grab), turn to the Mac, flick. It stands in your pocket in between; it never has
-to be saved on the phone.
+to be saved on the phone. Turning and flicking may be one movement: a throw goes
+where the phone pointed as the flick began.
 
 Pointing only changes the target when you swing from one computer's screens to
 another's. It never overrides a computer you chose while the phone is held
-still, and aiming at the ceiling or your lap changes nothing. The changeover
-is decided while the phone is steady, not during a flick or a yank.
+still, and aiming at the ceiling or your lap changes nothing.
 
 ## Aim at your screens
 
-To throw something onto a certain place, Fling needs to know which direction
-each monitor is in. It offers this after pairing. Later it is on the page behind
-the computer's name, as **Aim at your screens** or **Aim again**.
+This is only for two computers or more, and it is one tap for each. It tells
+Fling how far you turn from one to the next. Fling offers it after pairing the
+second one. Later it is on the page behind the computer's name, as **Aim at your
+screens** or **Aim again**.
 
-1. The PC draws a ring in the middle of one monitor, and the phone says which
-   one it is: "Aim at the left screen".
+1. A computer draws a ring in the middle of its main monitor, and the phone says
+   which computer it is: "Aim at Desk PC".
 2. Hold the phone the way you will when throwing, and point its top edge at
    the ring, the way you point a TV remote.
-3. Tap anywhere on the phone. Repeat for the next monitor.
+3. Tap anywhere on the phone. Repeat for the next computer.
 
-That is one tap per monitor. If the taps do not make sense (the same spot
-twice, or the monitors in the wrong order) the phone says so and starts over.
-The tap itself knocks the phone a little, so what is measured is where it
-pointed in the moment before your finger landed: hold still, then tap.
+If both came out in the same direction the phone says so and starts over. The
+tap itself knocks the phone a little, so what is measured is where it pointed in
+the moment before your finger landed: hold still, then tap.
 
-Afterwards the marker shows on the PC for a few seconds so you can see
-whether it is right, and from then on whenever you hold something. The dot on
-the computer's little monitors on the phone is the same spot.
+**It lasts** until you move your chair or one of the computers. What the phone
+cannot know is which way it faces when you open the app: its gyroscope tells how
+far it has turned, and not where from. So it begins with the computer you used
+last, waits a few seconds for it to answer, and otherwise takes the one that did.
+The first thing you point at is taken for that one, and its marker shows there
+for a moment. If that is the wrong one, tap the right one's name and point at it,
+and everything fits again. Leaving the app for half a minute does not lose the
+direction.
 
-**It is meant to last.** It is kept on the phone, one per arrangement of
-monitors, and comes back by itself when you reopen the app, when you come back
-from another app, and when a monitor that was asleep wakes up. You should only
-need "Aim again" after moving your chair or the monitors.
+A gyroscope drifts by a degree or so a minute. Everything you grab takes a
+little of that back, since nobody grabs from a screen they do not face. After a
+long time without that, the choice may change over a little too early or too
+late. A tap on the name puts it right.
 
-What makes that possible is the compass. The gyroscope alone drifts by a
-degree or so a minute and can lose its bearings each time the app leaves the
-screen, so the phone measures the gyroscope against the compass and takes
-the difference out, slowly enough that the compass's own twitching never
-shows. If the compass cannot be trusted where you sit (Android reports it
-needs recalibrating, or a magnet is close) the phone says "The compass is
-unsure here" and what you then measure lasts until the app next leaves the
-screen. Waving the phone in a figure of eight usually settles it.
+The further apart the computers stand, as seen from your chair, the better: 45
+degrees at the least, 70 if you can. In the recordings the tests replay, flicks
+meant for one screen were up to 33 degrees off it. With a quick turn put in front
+of every flick, 11 of 132 went to the wrong computer, most of them with the two
+50 degrees apart, and 14 were not taken for a flick at all. A short stop between
+the turn and the flick helps, and the name at the top says who gets it.
 
-Without any of this throws still work. They land in the middle of the primary
-monitor. Grabbing does not need it either.
+A throw lands in the middle of the computer's main monitor. The compass used to
+be asked where exactly on the desk you point. Next to monitors and laptops it was
+wrong by many degrees and by different ones after every turn, so it is not asked
+any more, except on a phone that has no other way to tell its direction.
 
 ## Throw and pull
 
@@ -462,38 +467,31 @@ appears there, and an outline shows what letting go would take:
 The phone says the same in words, and ticks when the marker catches on a link, a
 file or a picture.
 
-- **A box.** While holding, slide your thumb clearly away from the button. The
-  spot the marker was on becomes one corner and your thumb drags the other. Let
-  go and that part of the screen arrives as a picture.
+- **It goes where you turn the phone.** The marker begins in the middle of the
+  main monitor. The same turn always takes it equally far, and turning back
+  brings it back. What your thumb does meanwhile makes no difference.
+- **Press first or lower the phone first**, either way. The marker waits in the
+  middle until the phone has come down, or has finished turning.
+- **To the other computer.** Turn on to it while you hold, and the marker goes on
+  in the middle of its screen.
 - **Cancel.** Swing the phone away from the monitors and let go.
-- **Never aimed?** It works all the same. The marker waits in the middle of
-  the main monitor while you lower the phone to it, and goes where you turn it
-  from there.
 - **Motion off.** Your thumb moves the marker, like a finger on a laptop's
-  trackpad. There is no box then.
+  trackpad.
 
 ### Pointing at small things
 
 A line of text on a monitor is half a degree high from where you sit, and no
 hand in the air is that steady. So both sides help:
 
-- **Slow is fine.** A quick turn takes the marker as far as the phone turned. A
-  slow one takes it less than half as far, so the last bit can be done with
-  care.
 - **Trembling is taken out** when the phone hardly turns, and not on the way,
   where it would only be felt as lag.
 - **Near is enough.** The PC takes the nearest link or file within 22 points of
   the marker, outlines it, and holds on to it until the marker is clearly
   somewhere else. What is outlined when you let go is what you get.
-- **The aim need not be right.** Quick turns pull the marker back to
-  where the phone points, and an edge you push against gives way until it fits
-  again.
+- **An edge stops the marker**, and the first turn back takes it along again.
 
-The numbers were tuned on a model of a hand that corrects what it sees, with
-drift and trembling added, driving the real code. It reached and held a link in
-about 1 second, where the old steering took about 2.5 and kept slipping off. A
-model is not a hand: if it feels wrong in yours, "Tune the flick and the pull"
-has the numbers.
+If it is too quick or too slow for your hand, "Tune the flick and the pull" has
+the number.
 
 How well the outline finds links and files depends on the app: it works in
 browsers (checked in Edge and Zen) and in Explorer. An app that tells Windows
@@ -538,19 +536,14 @@ Each value has a comment saying what it does. Change one, then run
 | Bringing your hand back after a flick pulls | Raise `GESTURE_COOLDOWN_MS` (500), up to about 650 |
 | The second of two quick flicks is ignored | Lower `GESTURE_COOLDOWN_MS` |
 | Every throw looks equally fast | Lower `FLICK_FULL_SPEED` (3.0 m/s) so ordinary flicks span more of the range |
-| It lands where the flick swung the phone, not where you aimed | Lower `STEADY_TURN_RATE` (0.8 rad/s) and `STEADY_ACCEL` (1.5 m/s²), so only a truly still phone sets the aim |
-| The aim dot jitters | Raise `AIM_SMOOTHING_SECONDS` (0.045). It will lag more |
-| The dot wanders slowly by itself while you hold still | Something magnetic bends the compass where your hand is. Raise `COMPASS_FOLLOW_SECONDS` (30) so it shows less, or set `COMPASS_ANCHOR` to false and recalibrate when the aim drifts, as before |
-| The aim is off for longer than a moment after opening the app | Lower `COMPASS_FOLLOW_SECONDS`, and copy out the aim diary (below) |
-| "The compass is unsure here" keeps coming up | Wave the phone in a figure of eight. If it never settles at your desk, set `COMPASS_ANCHOR` to false |
 | With two computers, the target flips while you aim near the edge between them | Raise `TARGET_SWITCH_DEGREES` (3) |
 | Pointing somewhere else entirely changes the target | Lower `TARGET_REACH_DEGREES` (25) |
-| The grab marker will not sit still on a link | Lower `GRAB_STEADY_HERTZ` (1.8). It will trail your hand more |
-| Small things are hard to hit, or it takes too much turning | Lower or raise `GRAB_SLOW_GAIN` (0.4) |
-| A grab is called off when you did not mean it, or will not be | Raise or lower `GRAB_AWAY_DEGREES` (11) |
+| It changes to the wrong side of the line between two computers | Change `SCREEN_SPAN_DEGREES` (40), how much of your view a main monitor is taken to fill |
+| The grab marker moves too fast, or takes too much turning | Raise or lower `GRAB_SPAN_DEGREES` (40): that many degrees take it across the main monitor |
+| It will not sit still on a link | Lower `GRAB_STEADY_HERTZ` (1.8). It will trail your hand more |
+| A grab is called off when you did not mean it, or will not be | Raise or lower `GRAB_AWAY_DEGREES` (18) |
 | A grab takes the thing next to the one outlined | Raise `GRAB_RELEASE_LOOKBACK_MS` (70): your thumb jolts the phone more than that allows for |
-| A box starts when you only meant to hold | Raise `GRAB_BOX_START_DP` (22) |
-| The box, or the thumb-steered marker, moves too fast or too slowly | Change `GRAB_PIXELS_PER_DP` (6) |
+| With motion off, the marker moves too fast or too slowly | Change `GRAB_PIXELS_PER_DP` (6) |
 
 To see what your own movements measure, set `SHOW_TUNING_READOUT` to true
 and reinstall. With the phone on USB, `adb logcat -s Fling` then says for each
@@ -578,10 +571,9 @@ has the detail, including the three earlier versions and why each failed.
 ### The aim diary
 
 When the aim misbehaves it is hard to say why by feel. So the app keeps a
-small diary (`RECORD_AIM_LOG`, on by default): once a second which way the
-gyroscope and the compass each think the phone points, and at every
-calibration tap how far off the previous calibration had become. Copy it out
-with the phone on USB:
+small diary (`RECORD_AIM_LOG`, on by default): once a second which way the phone
+points, and a line for every flick, every grab and every change to another
+computer. Copy it out of a debug build with the phone on USB:
 
 ```powershell
 adb exec-out run-as dev.fling.app cat files/aim-log.csv | Set-Content -Encoding utf8 aim-log.csv
@@ -684,13 +676,12 @@ Other tests:
   the PC backend on a Mac, and about as many on Windows. The Mac's grab code is
   compiled into the Windows test run as well, so a slip in it shows up on either
   machine.
-- `.\gradlew test` in `android/` runs 287 unit tests: flick and pull detection
-  on made-up sensor traces and on two real recordings (25 flicks, 5 yanks),
-  the calibration maths, the compass anchor (surviving a sensor restart,
-  cancelling drift, ignoring a bent or untrusted compass), choosing between
-  two computers by pointing (a PC's monitors and a laptop below them), the
-  grab marker (pointing, drawing a box, steering by thumb, and the hand made of
-  numbers that the steering is tuned on), the cloth and the line of the pocket,
+- `.\gradlew test` in `android/` runs 285 unit tests: flick and pull detection
+  on made-up sensor traces and on two real recordings (22 flicks, 4 yanks), also
+  with a quick turn added just before each flick, which way the phone points
+  (upright, sideways, knocked by a tap, after its sensors were off), choosing
+  between two computers by pointing, the grab marker (by hand, by thumb, at the
+  edges, pressed in the middle of a turn), the cloth and the line of the pocket,
   picking and taking back out of albums and folders, sending a whole folder,
   when to say that there is a newer Fling, and the phone's protocol messages.
 - `node testclient\fake-computer.ts` is a pretend second computer for trying
@@ -710,19 +701,32 @@ Other tests:
 | Phone says "Looking for it" and finds nothing | Wi-Fi is off on the phone (mobile data alone cannot reach the PC), Windows Firewall blocked Fling, the two are on different networks, or the router isolates Wi-Fi clients from each other. Typing the PC's address gets round the last one only if the router allows the connection at all |
 | Phone wants to pair with a PC it was paired with | The PC forgot the phone. Press "Pair" again |
 | A second computer never shows up under "Add computer" | The network search missed it. Press "Enter address" and type the one its window shows. The phone remembers it after that |
-| Things go to the wrong computer | Look at the name at the top. Press it and tap the right one, or aim at both so that pointing chooses. If pointing picks the wrong one, aim again at the one it should have picked |
+| Things go to the wrong computer | Look at the name at the top. Press it, tap the right one and point at it: from then on pointing fits again. If it keeps going wrong, the computers or your chair have moved: "Aim again" |
 | Most files are missing under Files | Android shows an app only its own files until you allow all of them: "Allow files", or "Choose a folder" for one folder |
 | "Flung 212 of 214" | Two files could not be read, often because they are only in the cloud or belong to another app. The rest arrived |
-| It lands on the wrong monitor or off target | Aim again, pointing with the top edge of the phone and holding still before you tap. If it goes off again without you having moved, copy out the aim diary |
+| It lands on the wrong monitor | Throws go to the main one. Choose another as the main one in the computer's display settings, or turn **Buttons only** on and tap a place on its monitors |
 | Nothing lands, the phone says the PC refused it | Look at the message: a damaged transfer is worth one retry; "could not save" means `Downloads\Fling` is not writable; "has no screen on" means a Mac that is shut |
-| Grab only ever outlines the whole window | That app does not describe its contents to Windows. Draw a box with your thumb instead |
-| The grab marker stops at an edge you did not point at | The aim is off by a little. Keep turning: the edge gives way, and it fits again from then on |
+| Grab only ever outlines the whole window | That app does not describe its contents to Windows. The window is what you get |
 | A yank brings old clipboard text, not what is selected | Something was copied since the last pull, so that came first. Yank again |
 | A picture lands as a sheet, not a preview | The format is one WebView2 cannot decode, such as HEIC. The file is saved all the same |
 | `gradlew` stops at "Fetching distribution" | Java could not reach the Gradle download. Fetch `gradle-9.8.2-bin.zip` from services.gradle.org with a browser or curl and put it in `%USERPROFILE%\.gradle\wrapper\dists\gradle-9.8.2-bin\<the folder already there>\` |
 | The build says a library needs compileSdk 37 | A dependency was updated past Android 16. Either keep the versions in `android/app/build.gradle.kts`, or install the Android 17 platform and raise `compileSdk` |
 
 ## What has and has not been tried
+
+The aiming and the grab marker described above are new in 0.2.2. They were tried
+in the unit tests, and in an Android 16 emulator with two pretend computers 50
+degrees apart: grabbing from one, turning and flicking at the other in one
+movement, holding Receive with a thumb that wobbles, turning to the other
+computer while holding, lowering a phone that was being read, the phone sideways,
+buttons only, and coming back to the app. Also what goes wrong around it: a
+computer that answers late, one whose monitors change during a grab, a yank while
+the app is away, and sensors that stop for a second, during a grab and while
+aiming. A release build of it went over one of 0.2.1 and kept the pairings.
+Which way the emulator turned was exact, and a hand is not. So Fling's
+owner took a debug build of it to a desk with a Windows PC and a MacBook Pro, and
+found it good: hold Receive over a picture on the PC, let go, turn, and flick it
+onto the Mac. There was no list to go through and nothing was measured.
 
 Version 0.2.0 had a new face on every side, so this list started again there.
 What was tried in a hand before it is at the end.
@@ -767,14 +771,14 @@ yellow and dark:
 That a newer Fling is said, and stays unsaid when there is none, no connection or
 an answer that makes no sense, was tried in all of them against a pretend GitHub.
 
-On a real phone, 0.2.0 has been tried once by its owner, who found it good. There
-was no list to go through and nothing was measured. 0.2.1 has not been on one yet.
+On a real phone, the versions before 0.2.2 were found good by their owner except
+for the aiming, which kept losing its place and mixed up the PC and the Mac.
 
 Not tried by anyone yet, or not known to be:
 
-- The frame rate of the pocket on a real phone, in numbers, and how the new
-  steering of a grab feels to other hands than its owner's. It was tuned on a
-  model of a hand.
+- The frame rate of the pocket on a real phone, in numbers.
+- The new aiming in any other hand, on any other phone, or with more than two
+  computers.
 - The Windows installer itself. The app inside it is the one that was tried.
 - Windows 10, and monitors at any other scale than 100 %.
 - The Intel half of the Mac app.
@@ -783,7 +787,7 @@ Not tried by anyone yet, or not known to be:
 
 From the versions before, and unchanged since: flicks, yanks and aiming were
 tried on a Galaxy Z Fold 7. Their detection was rebuilt twice from recordings
-made on that phone (25 flicks and 5 yanks, now replayed in the unit tests), and
+made on that phone (22 flicks and 4 yanks of them are replayed in the unit tests), and
 its owner found it consistent. The thresholds are fitted to one person's hand.
 Files, links and pictures were grabbed from Edge, Zen and Explorer on a PC, and
 from a browser on a Mac.

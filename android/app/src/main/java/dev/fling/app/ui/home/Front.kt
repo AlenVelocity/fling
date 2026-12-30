@@ -50,6 +50,7 @@ import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -334,8 +335,8 @@ private fun RowScope.Side(act: Act, size: Float, home: Home, vm: FlingViewModel,
 }
 
 /**
- * Tapped, the clipboard of the computer comes. Held, the thumb or the phone
- * points at something there, and letting go takes it. A screen reader cannot
+ * Tapped, the clipboard of the computer comes. Held, the phone points at
+ * something there, or with motion off the thumb, and letting go takes it. A screen reader cannot
  * hold and point at the same time, and has a page for that.
  */
 private fun Modifier.receives(home: Home, vm: FlingViewModel): Modifier = composed {
@@ -357,7 +358,7 @@ private fun Modifier.receives(home: Home, vm: FlingViewModel): Modifier = compos
                     val tapped = try {
                         withTimeout(HOLD) { waitForUpOrCancellation() }?.also { it.consume() }
                     } catch (_: PointerEventTimeoutCancellationException) {
-                        null.also { hold(home, vm, first.id, first.position) }
+                        null.also { hold(home, vm, first.id) }
                     }
                     if (tapped != null) home.act(Act.Receive)
                 } finally {
@@ -378,9 +379,13 @@ private fun Modifier.receives(home: Home, vm: FlingViewModel): Modifier = compos
         }
 }
 
-private suspend fun AwaitPointerEventScope.hold(home: Home, vm: FlingViewModel, id: PointerId, from: Offset) {
+private suspend fun AwaitPointerEventScope.hold(home: Home, vm: FlingViewModel, id: PointerId) {
     if (!home.grabDown()) return
     var lifted = false
+    // The button goes up with the lip and out from under the finger. So how far
+    // the finger went is added up from step to step, and never measured from
+    // where it is on the button.
+    var slid = Offset.Zero
     try {
         while (true) {
             val change = awaitPointerEvent().changes.firstOrNull { it.id == id } ?: break
@@ -389,7 +394,7 @@ private suspend fun AwaitPointerEventScope.hold(home: Home, vm: FlingViewModel, 
                 lifted = !change.isConsumed
                 break
             }
-            val slid = change.position - from
+            slid += change.positionChange()
             vm.grabDrag(slid.x / density, slid.y / density)
             change.consume()
         }

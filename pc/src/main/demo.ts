@@ -77,7 +77,7 @@ export async function run(h: Handlers) {
     just_paired: view === "paired" ? fold.name : null,
     landing: "silk",
     dark: ask.has("dark"),
-    version: "0.2.1",
+    version: "0.2.2",
     update: ask.has("update") ? { version: "0.3.0", later: ask.get("update") === "later", asks_again: ask.get("update") === "mac" } : null,
   };
   const set = (change: Partial<UiState>) => h.render((state = { ...state, ...change }));

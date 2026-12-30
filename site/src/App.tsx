@@ -64,7 +64,7 @@ function Guide() {
       <h3>Flick</h3>
       <p>
         Pick a photo, file, link, text, album or folder. Point your phone at the screen and flick your wrist. It
-        lands where you aimed.
+        lands on that screen.
       </p>
       <h3>Yank</h3>
       <p>Pull your phone back towards you to bring the computer’s clipboard to your phone.</p>
@@ -138,8 +138,8 @@ export function App() {
           <h1>Throw it at the screen.</h1>
           <p>
             Flick your Android phone. Your files land
-            <br className="narrow" /> where you aim
-            <br className="wide" /> on your Mac or Windows PC.
+            <br className="narrow" /> on the Mac or
+            <br className="wide" /> Windows PC you point at.
           </p>
           <button className="primary" onClick={() => open("get")}>
             Download Fling

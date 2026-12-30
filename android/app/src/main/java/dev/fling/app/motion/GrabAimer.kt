@@ -1,37 +1,30 @@
 package dev.fling.app.motion
 
 import dev.fling.app.FlingConfig
-import dev.fling.app.net.DeskBox
 import dev.fling.app.net.PcDisplay
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.sqrt
 
 /**
- * Works out where the grab marker is while the Grab button is held.
+ * Works out where the grab marker is while Receive is held.
  *
  * There are two ways to steer it, and one aimer does one or the other:
  *
- *  - By the hand that holds the phone ([byHand]). Turning the phone moves the
- *    marker. A quick turn carries it as far as the phone turned, and a slow
- *    one moves it less than half as far, so the last bit can be done with
- *    care. Trembling hardly shows. Sliding the thumb away starts a box: the
- *    marker's place at that moment becomes one corner, and the thumb drags
- *    the opposite one.
+ *  - By the hand that holds the phone ([byHand]). The marker begins in the
+ *    middle of the main screen, wherever the phone points, and goes as far as
+ *    the phone turns from there: always the same distance for the same turn,
+ *    so turning back brings it back. What the thumb does meanwhile makes no
+ *    difference. At an edge the marker stops, and the first turn back takes
+ *    it along again. A phone that is still turning, or being read, when the
+ *    button is pressed gets to its place first: the marker waits for it.
  *
  *  - By the thumb ([byThumb]), when motion is switched off. It moves the
  *    marker the way a finger moves a pointer on a laptop's trackpad.
- *
- * A calibration helps the hand and is not needed. With one, the marker starts
- * where the phone points, and quick turns keep pulling it back to there.
- * Without one it starts in the middle of the main monitor and waits there
- * while a phone that was held up for reading is lowered to the screen. In both
- * cases it is always on a screen, and an edge that is pushed against gives
- * way: how the phone is held then counts as pointing at that edge. So a
- * calibration that has gone a little stale is made up for on the way.
  *
  * Nothing in here touches Android, so the tests can drive it directly.
  */
@@ -44,38 +37,39 @@ class GrabAimer private constructor(
     var marker: DeskPoint = start
         private set
 
-    /** The box being drawn, or null while pointing at one thing. */
-    var box: DeskBox? = null
-        private set
-
     /** The phone was swung away from the screens, which is how a grab is called off. */
     val away: Boolean get() = hand?.away == true
+
+    /** The phone is turned further than the edge the marker stands at. */
+    val leaning: Boolean get() = hand?.leaning == true
+
+    /** The phone was held up for reading or was turning quickly, and has just now come to where it is meant to point. */
+    val arrived: Boolean get() = hand?.arrived == true
+
+    /** It is steered by the phone, which has come to where it is meant to point. */
+    val pointing: Boolean get() = hand != null && !hand.raised && !hand.swinging
+
+    /** Where the phone pointed when the marker was in the middle. Null when that is not known, or not true any more. */
+    val from: Angles? get() = hand?.from
+
+    /** The marker stands at the end of the screens, and could go no further that way. */
+    val atEdge: Boolean
+        get() = listOf(-2f to 0f, 2f to 0f, 0f to -2f, 0f to 2f).any { (x, y) ->
+            val beside = nearestOnDesk(DeskPoint(marker.x + x, marker.y + y), displays)
+            hypot(beside.x - marker.x, beside.y - marker.y) < 1f
+        }
 
     /** Recent marker places, oldest first, for [release]. */
     private val history = ArrayDeque<Pair<Long, DeskPoint>>()
 
-    // The thumb: where it was last, and where it would be resting. The place
-    // it rests at follows it slowly, so a thumb that creeps while the wrist
-    // turns does not start a box.
     private var thumbX = 0f
     private var thumbY = 0f
-    private var restX = 0f
-    private var restY = 0f
     private var thumbMs = 0L
 
-    // Box drawing: the corner that stays put, and where the thumb was when
-    // the box began, so the box starts at nothing instead of jumping.
-    private var anchor: DeskPoint? = null
-    private var thumbAtStartX = 0f
-    private var thumbAtStartY = 0f
-
-    /**
-     * A fresh reading of where the phone points, not smoothed. Every one the
-     * sensor has is wanted. Ignored once a box is being drawn.
-     */
+    /** A fresh reading of where the phone points, not smoothed. Every one the sensor has is wanted. */
     fun onAim(aim: Angles, timeMs: Long) {
-        if (hand == null || anchor != null) return
-        marker = hand.turn(aim, timeMs, displays)
+        if (hand == null) return
+        marker = hand.turn(aim, timeMs)
         history.addLast(timeMs to marker)
         while (history.size > 1 && timeMs - history.first().first > HISTORY_MS) history.removeFirst()
     }
@@ -85,122 +79,97 @@ class GrabAimer private constructor(
         if (hand == null) marker = nearestOnDesk(at, displays)
     }
 
-    /**
-     * Every direction is about to mean something else: the compass has settled,
-     * or the phone's screen turned. The marker stays, and goes on from there.
-     */
+    /** Every direction means something else from now on. The marker stays, and goes on from there. */
     fun startOver() {
         hand?.startOver()
     }
 
-    /** How far the thumb is from where it pressed, in dp. */
+    /** With motion off: how far the thumb is from where it pressed, in dp. */
     fun onThumb(dxDp: Float, dyDp: Float, timeMs: Long) {
+        if (hand != null) return
         val dt = if (thumbMs == 0L) 0f else ((timeMs - thumbMs) / 1000f).coerceIn(0f, 0.5f)
         val moved = hypot(dxDp - thumbX, dyDp - thumbY)
-        if (hand == null) {
-            // Slowly for what is close, quickly to get somewhere.
-            val quick = ramp(if (dt > 0f) moved / dt else 0f, SLOW_THUMB, QUICK_THUMB)
-            val reach = FlingConfig.GRAB_PIXELS_PER_DP * (SLOW_REACH + (QUICK_REACH - SLOW_REACH) * quick)
-            marker = nearestOnDesk(DeskPoint(marker.x + (dxDp - thumbX) * reach, marker.y + (dyDp - thumbY) * reach), displays)
-        }
+        // Slowly for what is close, quickly to get somewhere.
+        val quick = ramp(if (dt > 0f) moved / dt else 0f, SLOW_THUMB, QUICK_THUMB)
+        val reach = FlingConfig.GRAB_PIXELS_PER_DP * (SLOW_REACH + (QUICK_REACH - SLOW_REACH) * quick)
+        marker = nearestOnDesk(DeskPoint(marker.x + (dxDp - thumbX) * reach, marker.y + (dyDp - thumbY) * reach), displays)
         thumbX = dxDp
         thumbY = dyDp
         thumbMs = timeMs
-        if (hand == null) return
-
-        if (anchor == null) {
-            // Nobody draws a box on a screen the phone has turned away from.
-            if (away) {
-                restX = dxDp
-                restY = dyDp
-                return
-            }
-            val follow = 1f - exp(-dt / THUMB_RESTS_SECONDS)
-            restX += (dxDp - restX) * follow
-            restY += (dyDp - restY) * follow
-            if (hypot(dxDp - restX, dyDp - restY) < FlingConfig.GRAB_BOX_START_DP) return
-            anchor = marker
-            thumbAtStartX = dxDp
-            thumbAtStartY = dyDp
-        }
-        val corner = anchor!!
-        val width = (dxDp - thumbAtStartX) * FlingConfig.GRAB_PIXELS_PER_DP
-        val height = (dyDp - thumbAtStartY) * FlingConfig.GRAB_PIXELS_PER_DP
-        box = DeskBox(corner.x, corner.y, width, height)
-        // The marker rides on the corner the thumb is dragging.
-        marker = DeskPoint(corner.x + width, corner.y + height)
     }
 
     /**
-     * The thumb lifted. Returns what to take: the box if one was drawn,
-     * otherwise the point the marker was on a moment before, because the act
-     * of letting go moves the phone.
+     * The thumb lifted. Returns the point to take: where the marker was a
+     * moment before, because the act of letting go moves the phone.
      */
-    fun release(): Pair<DeskPoint, DeskBox?> {
-        box?.let { return marker to it }
-        val last = history.lastOrNull() ?: return marker to null
+    fun release(): DeskPoint {
+        val last = history.lastOrNull() ?: return marker
         val before = last.first - FlingConfig.GRAB_RELEASE_LOOKBACK_MS
-        val steady = history.lastOrNull { it.first <= before } ?: history.first()
-        return steady.second to null
+        return (history.lastOrNull { it.first <= before } ?: history.first()).second
     }
 
     /** Turns the phone's turning into a place on the desk. */
-    private class Hand(
-        aim: Angles,
-        private val mapping: AimMapping,
-        /** Whether [mapping] knows where the screens are. A guess only knows how large they are. */
-        private val knows: Boolean,
-        private var free: DeskPoint,
-        /** Added to where the calibration says the phone points, to make up for what it gets wrong. */
-        private var shift: DeskPoint,
-        /** False until the phone points at a screen for the first time. */
-        private var arrived: Boolean,
-        /** The edges of all the screens together. */
-        private val desk: ClosedFloatingPointRange<Float>,
-    ) {
-        /** Whether the phone was swung away. */
+    private class Hand(aim: Angles?, main: PcDisplay, private val displays: List<PcDisplay>, turning: Float) {
+        private val pixelsPerDegree = main.width / FlingConfig.GRAB_SPAN_DEGREES
+
+        private val middle = DeskPoint(main.centerX, main.centerY)
+
+        /** Where the marker would be if there were no edges. */
+        private var free = middle
+        private var on = middle
+
         var away = false
             private set
+        var leaning = false
+            private set
+        var arrived = false
+            private set
+        var from = aim
+            private set
 
-        private val pixelsPerDegree = mapping.pixelsPerRadian * DEGREE
-
+        /** Null before the first reading, and when the next one is to be taken for the first. */
         private var last = aim
         private var lastMs = 0L
 
         // Where the phone points, counted on from the start so that nothing
         // wraps, and the same after smoothing.
-        private var yaw = aim.yaw
-        private var pitch = aim.pitch
-        private var smoothYaw = aim.yaw
-        private var smoothPitch = aim.pitch
+        private var yaw = aim?.yaw ?: 0f
+        private var pitch = aim?.pitch ?: 0f
+        private var smoothYaw = yaw
+        private var smoothPitch = pitch
 
         // How fast it turns, in degrees a second.
         private var turnRight = 0f
         private var turnUp = 0f
 
-        // Without a calibration: whether it may still be on its way down from
-        // where it was read, and whether it is coming down right now.
-        private var raised = !knows && aim.pitch > RAISED
-        private var loweredFrom: Float? = null
+        // Whether it is still held up for reading, how high it was then, and
+        // whether it is coming down right now.
+        var raised = pitch > RAISED
+            private set
+        private var highest = pitch
+        private var lowered = false
 
-        private var anew = false
+        // Whether it is still turning from somewhere else, and how fast by now.
+        var swinging = !raised && turning > SWUNG
+            private set
+        private var pace = turning
 
         fun startOver() {
-            anew = true
+            last = null
+            from = null
         }
 
-        fun turn(aim: Angles, timeMs: Long, displays: List<PcDisplay>): DeskPoint {
-            val dt = if (lastMs == 0L) 0f else (timeMs - lastMs) / 1000f
-            val byYaw = wrap(aim.yaw - last.yaw)
-            val byPitch = aim.pitch - last.pitch
+        fun turn(aim: Angles, timeMs: Long): DeskPoint {
+            val dt = if (lastMs == 0L) FIRST_SECONDS else (timeMs - lastMs) / 1000f
+            val before = last ?: return begin(aim, timeMs)
+            val byYaw = wrap(aim.yaw - before.yaw)
+            val byPitch = aim.pitch - before.pitch
             last = aim
             lastMs = timeMs
+            arrived = false
             // After a pause it goes on from here, and so it does when every
             // direction jumps.
-            if (anew || dt <= 0f || dt > 0.25f || abs(byYaw) > JUMP || abs(byPitch) > JUMP) {
-                anew = false
-                return if (arrived) nearestOnDesk(free, displays) else entrance(free, displays)
-            }
+            if (dt <= 0f || dt > 0.25f || abs(byYaw) > JUMP || abs(byPitch) > JUMP) return on
             yaw += byYaw
             pitch += byPitch
 
@@ -217,111 +186,107 @@ class GrabAimer private constructor(
             smoothYaw += right
             smoothPitch += up
 
-            if (raised) {
-                if (turnUp < -LOWERED && loweredFrom == null) loweredFrom = pitch
-                loweredFrom?.let { from ->
-                    if (speed > STOPPED) return nearestOnDesk(free, displays)
-                    // Pressing the button jolts it too. That was not it yet.
-                    if (from - pitch < JOLT) loweredFrom = null
-                }
-                raised = loweredFrom == null && pitch > RAISED
-            }
-
-            var truth = mapping.toDesk(Angles(smoothYaw, smoothPitch)).let { DeskPoint(it.x + shift.x, it.y + shift.y) }
-            if (!arrived) {
-                // Still being raised or lowered to the screens. It comes in
-                // where the phone does. Beside them is where the calibration
-                // is wrong.
-                val aside = truth.x.coerceIn(desk) - truth.x
-                shift = DeskPoint(shift.x + aside, shift.y)
-                truth = DeskPoint(truth.x + aside, truth.y)
-                free = truth
-                val on = entrance(truth, displays)
-                arrived = abs(on.y - truth.y) < pixelsPerDegree
+            // The marker waits in the middle for the turn to end, or the rest
+            // of it would carry it off.
+            if (swinging) {
+                pace += (hypot(byYaw, byPitch) / dt / DEGREE - pace) * quicken
+                if (pace > SWUNG) return on
+                swinging = false
+                raised = pitch > RAISED
+                highest = pitch
+                arrived = true
+                from = aim
+                smoothYaw = yaw
+                smoothPitch = pitch
                 return on
             }
 
-            val quick = ramp(speed, SLOW_TURN, QUICK_TURN)
-            val gain = FlingConfig.GRAB_SLOW_GAIN + (1f - FlingConfig.GRAB_SLOW_GAIN) * quick
-            // Held steeply upright, a small turn of the wrist is a large
-            // change of direction. A guess need not follow that.
-            val level = if (knows) 1f else sqrt(cos(smoothPitch).coerceAtLeast(0.15f))
-            val by = mapping.across(right * level, -up)
-            var x = free.x + by.x * gain
-            var y = free.y + by.y * gain
-            // Quick turns end up where the phone points. It is made up for on
-            // the way there and never by holding the marker back.
-            if (knows && (truth.x - x) * by.x + (truth.y - y) * by.y > 0f) {
-                val pull = (1f - exp(-dt / PULLED_BACK_SECONDS)) * quick
-                x += (truth.x - x) * pull
-                y += (truth.y - y) * pull
+            if (raised) {
+                highest = max(highest, pitch)
+                // It comes down quickly, or is still going down where a hand would point.
+                if (turnUp < -LOWERED || pitch <= RAISED && turnUp < -STOPPED) lowered = true
+                if (lowered) {
+                    free = middle
+                    on = middle
+                    if (speed > STOPPED) return on
+                    // Pressing the button jolts it too. That was not it yet.
+                    lowered = highest - pitch >= JOLT
+                }
+                raised = !lowered && pitch > RAISED
+                if (lowered) {
+                    arrived = true
+                    from = aim
+                    // What is left of the smoothing belongs to the way down.
+                    smoothYaw = yaw
+                    smoothPitch = pitch
+                    return on
+                }
             }
 
-            val on = nearestOnDesk(DeskPoint(x, y), displays)
-            val overX = x - on.x
+            // Held steeply upright, a small turn of the wrist is a large
+            // change of direction. The marker need not follow that.
+            val steep = sqrt((cos(smoothPitch) / UPRIGHT).coerceIn(0.15f, 1f))
+            val byX = right * steep / DEGREE * pixelsPerDegree
+            val byY = -up / DEGREE * pixelsPerDegree
+            val x = free.x + byX
+            val y = free.y + byY
+            on = nearestOnDesk(DeskPoint(x, y), displays)
+            var overX = x - on.x
             var overY = y - on.y
-            // Without a calibration nobody knows how high the screens are, and
-            // the phone may only be finding its way there. Only one that points
-            // at the floor or the ceiling has left them.
-            if (!knows && pitch in FLOOR..CEILING) {
+            // Nobody knows how high the screens are, and the phone may only be
+            // finding its way there. Only one that points at the floor or the
+            // ceiling has left them.
+            if (pitch in FLOOR..CEILING) {
                 val most = FlingConfig.GRAB_AWAY_DEGREES * 0.5f * pixelsPerDegree
                 overY = overY.coerceIn(-most, most)
-                y = on.y + overY
             }
             val over = hypot(overX, overY) / pixelsPerDegree
             if (away) {
                 away = over > FlingConfig.GRAB_AWAY_DEGREES * 0.5f
             } else if (over > FlingConfig.GRAB_AWAY_DEGREES) {
                 away = true
-            } else if (over > 0f) {
-                // The edge gives way slowly, and at once when it turns back.
-                val back = by.x * overX + by.y * overY < 0f
-                val given = if (back) 1f else 1f - exp(-dt / EDGE_GIVES_SECONDS)
-                x -= overX * given
-                y -= overY * given
-                val edge = nearestOnDesk(truth, displays)
-                shift = DeskPoint(shift.x + (edge.x - truth.x) * given, shift.y + (edge.y - truth.y) * given)
+            } else {
+                // Leaning on an edge is forgotten slowly, and at once when it turns back.
+                val kept = exp(-dt / EDGE_SECONDS)
+                overX = if (byX * overX < 0f) 0f else overX * kept
+                overY = if (byY * overY < 0f) 0f else overY * kept
             }
-            free = DeskPoint(x, y)
+            leaning = over > LEANING
+            free = DeskPoint(on.x + overX, on.y + overY)
+            return on
+        }
+
+        /** The first reading, or the first since [startOver]. */
+        private fun begin(aim: Angles, timeMs: Long): DeskPoint {
+            if (lastMs == 0L) {
+                from = aim
+                raised = !swinging && aim.pitch > RAISED
+                highest = aim.pitch
+            }
+            last = aim
+            lastMs = timeMs
+            yaw = aim.yaw
+            pitch = aim.pitch
+            smoothYaw = yaw
+            smoothPitch = pitch
+            arrived = false
             return on
         }
     }
 
     companion object {
-        /** Steered by turning the phone, which points at [aim] now. [calibration] is null when there is none. */
-        fun byHand(aim: Angles, calibration: AimMapping?, displays: List<PcDisplay>): GrabAimer {
-            val desk = displays.minOf { it.x }.toFloat()..displays.maxOf { it.x + it.width } - 1f
-            if (calibration != null) {
-                val truth = calibration.toDesk(aim)
-                val x = truth.x.coerceIn(desk)
-                if (abs(truth.x - x) / calibration.pixelsPerRadian < BELIEVED_ASIDE) {
-                    // Up and down is measured against gravity and is right.
-                    // Sideways is what goes stale, so the screen's edge comes
-                    // to the phone.
-                    val start = DeskPoint(x, truth.y)
-                    val on = entrance(start, displays)
-                    val hand = Hand(aim, calibration, true, start, DeskPoint(x - truth.x, 0f), arrived = on == start, desk)
-                    return GrabAimer(hand, on, displays)
-                }
-            }
-            val main = displays.firstOrNull { it.primary } ?: displays.first()
-            val middle = DeskPoint(main.centerX, main.centerY)
-            val hand = Hand(aim, calibration ?: AimMapping.guess(main, aim), false, middle, DeskPoint(0f, 0f), arrived = true, desk)
-            return GrabAimer(hand, middle, displays)
+        /**
+         * Steered by turning the phone, which points at [aim] now and turns at
+         * [turning] degrees a second. Without an aim it begins with the first
+         * reading. Null when there is no screen.
+         */
+        fun byHand(aim: Angles?, displays: List<PcDisplay>, turning: Float = 0f): GrabAimer? {
+            val main = mainOf(displays) ?: return null
+            return GrabAimer(Hand(aim, main, displays, turning), DeskPoint(main.centerX, main.centerY), displays)
         }
 
         /** Steered by the thumb, from [start] on. */
         fun byThumb(start: DeskPoint, displays: List<PcDisplay>) = GrabAimer(null, start, displays)
-
-        /**
-         * Where a phone that is above or below the screens will come onto them:
-         * straight up or down. The nearest edge may be that of a taller monitor
-         * beside the one it is lowered to.
-         */
-        private fun entrance(p: DeskPoint, displays: List<PcDisplay>): DeskPoint {
-            val ahead = displays.filter { p.x >= it.x && p.x < it.x + it.width }
-            return nearestOnDesk(p, ahead.ifEmpty { displays })
-        }
 
         /** 0 below [low], 1 above [high], and soft at both ends. */
         private fun ramp(value: Float, low: Float, high: Float): Float {
@@ -330,44 +295,43 @@ class GrabAimer private constructor(
         }
 
         private const val TURN = 2f * PI.toFloat()
-        private const val DEGREE = PI.toFloat() / 180f
 
         private const val HISTORY_MS = 600L
 
-        // These came out of a model of a hand that corrects what it sees,
-        // with drift and trembling added. See "Pointing at small things" in
-        // README.md.
+        /** From the reading it began with to the next one. */
+        private const val FIRST_SECONDS = 0.005f
 
-        /** Below this many degrees a second the marker moves with care, above that all the way. */
-        private const val SLOW_TURN = 5f
-        private const val QUICK_TURN = 26f
         /** How much less it smooths, in hertz, for each degree a second. */
         private const val QUICKER_HERTZ = 0.3f
         private const val SPEED_HERTZ = 4f
-        /** How quickly a quick turn pulls the marker to where the phone points. */
-        private const val PULLED_BACK_SECONDS = 0.25f
-        private const val EDGE_GIVES_SECONDS = 0.6f
+        private const val EDGE_SECONDS = 0.6f
+        /** So many degrees past an edge are not an accident any more. */
+        private const val LEANING = 4f
         /** Nobody turns this far between two readings. */
         private const val JUMP = 10f * DEGREE
-        /** Further aside than this from every screen, the calibration is no longer true. */
-        private const val BELIEVED_ASIDE = 35f * DEGREE
 
-        /** Held steeper than this, a phone is being read and has yet to point anywhere. */
-        private const val RAISED = 20f * DEGREE
+        /**
+         * Held steeper than this, a phone is being read and has yet to point
+         * anywhere. In the recordings a hand that points holds it at up to 45 degrees.
+         */
+        private const val RAISED = 45f * DEGREE
         /** It is lowered at this many degrees a second or more, and there below that many. */
         private const val LOWERED = 20f
         private const val STOPPED = 12f
         private const val JOLT = 4f * DEGREE
+        /** Turning at more degrees a second than this, it is on its way from somewhere else. */
+        private const val SWUNG = 18f
         /** A phone that points this steeply is not pointed at a screen any more. */
         private const val FLOOR = -42f * DEGREE
         private const val CEILING = 72f * DEGREE
+        /** The cosine of 25 degrees. Up to there a turn counts in full. */
+        private const val UPRIGHT = 0.906f
 
         /** A thumb's speeds, in dp a second, and how much of GRAB_PIXELS_PER_DP it moves by then. */
         private const val SLOW_THUMB = 50f
         private const val QUICK_THUMB = 420f
         private const val SLOW_REACH = 0.45f
         private const val QUICK_REACH = 1.5f
-        private const val THUMB_RESTS_SECONDS = 0.35f
     }
 }
 

@@ -8,41 +8,34 @@ import java.util.concurrent.Executors
 /**
  * A small diary of the aim, for working out why it misbehaves.
  *
- * Feel is a poor witness: "the dot was off" could be the gyroscope
- * drifting, the compass being bent by a speaker, a calibration tap that
- * jolted the phone, or the monitors having moved. Each leaves a different
- * mark here, so the file answers the question without anyone having to run
- * an experiment.
+ * Feel is a poor witness: "it went to the wrong computer" could be the
+ * gyroscope having crept, a first look at the wrong computer after opening the
+ * app, or a flick read a moment too late. Each leaves a different mark here, so
+ * the file answers the question without anyone having to run an experiment.
  *
  * Only written while [dev.fling.app.FlingConfig.RECORD_AIM_LOG] is on. The
- * file is `files/aim-log.csv` in the app's private folder; copy it out with
- * the phone on USB:
+ * file is `files/aim-log.csv` in the app's private folder. Android only lets it
+ * be copied out of a debug build, with the phone on USB:
  *
  *     adb exec-out run-as dev.fling.app cat files/aim-log.csv > aim-log.csv
  *
- * Every line starts with a letter and the time in milliseconds since 1970:
+ * Every line starts with a letter and the time in milliseconds since 1970.
+ * `<aim>` is yaw and pitch in degrees, as the gyroscope has them.
  *
- *     S,<time>,start|stop                 the sensors were switched on or off
- *     T,<time>,<aim>                      once a second while they are on
- *     A,<time>,<shift in degrees>         the compass anchor was measured
- *     C,<time>,<display>,<aim>,<miss x>,<miss y>,<computer>
- *                                         a calibration tap. The miss is how
- *                                         far, in pixels, the calibration in
- *                                         use until then put this tap from
- *                                         the middle of the display: the
- *                                         error that had built up. Empty
- *                                         when there was no calibration.
- *     K,<time>,<what happened>,...        a calibration finished, was
- *                                         restored, or was dropped. The
- *                                         computer's name is among the
- *                                         fields that follow.
- *
- * `<aim>` is eight numbers: yaw and pitch in degrees as used for aiming,
- * the yaw by the compass alone, the offset between gyroscope and compass,
- * 1 if the anchor is set, 1 if the compass is believed right now, the
- * magnetometer's accuracy (0 to 3, -1 unknown) and the field strength in
- * microtesla. While all is well the first and third stay within a few
- * degrees of each other.
+ *     S,<time>,start|lost                 the sensors came on, or what was known
+ *                                         of the room was lost with them
+ *     T,<time>,<aim>,<sure>,<computer>    once a second: 1 when the phone knows
+ *                                         the room, and where things go
+ *     N,<time>,<computer>                 chosen by its name
+ *     L,<time>,<aim>,<computer>           the first thing pointed at was taken
+ *                                         for this one
+ *     W,<time>,<aim>,<computer>           the phone was turned to this one
+ *     F,<time>,<aim>,<computer>,<force>   a flick, and who it was for
+ *     G,<time>,<what>,<aim>,<computer>    a grab: start, over (it went on to
+ *                                         another computer), take or leave
+ *     D,<time>,<degrees>,<computer>       made up for after a grab: the
+ *                                         gyroscope's drift is in these
+ *     P,<time>,<aim>,<computer>           a tap on the page for aiming
  */
 class AimLog(context: Context) {
     private val file = File(context.filesDir, "aim-log.csv")

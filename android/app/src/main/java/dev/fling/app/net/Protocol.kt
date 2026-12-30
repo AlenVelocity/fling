@@ -173,33 +173,25 @@ object Protocol {
         .toString()
 
     /**
-     * Sent while the Grab button is held: where the marker is, and the box
-     * being drawn with the thumb, if any.
+     * Sent while Receive is held: where the marker is. The computer could also
+     * take a box that somebody draws, which this app no longer does.
      */
-    fun grabAim(x: Float, y: Float, box: DeskBox?): String = JSONObject()
+    fun grabAim(x: Float, y: Float): String = JSONObject()
         .put("type", "grab_aim")
         .put("x", x.toDouble())
         .put("y", y.toDouble())
-        .put("box", boxOrNull(box))
+        .put("box", JSONObject.NULL)
         .toString()
 
     fun grabOff(): String = """{"type":"grab_off"}"""
 
-    /** The button was let go: take what is outlined, or the box. */
-    fun grab(id: String, aim: Pair<Float, Float>?, box: DeskBox?): String = JSONObject()
+    /** Receive was let go: take what is outlined. */
+    fun grab(id: String, aim: Pair<Float, Float>?): String = JSONObject()
         .put("type", "grab")
         .put("id", id)
         .put("aim", pointOrNull(aim))
-        .put("box", boxOrNull(box))
+        .put("box", JSONObject.NULL)
         .toString()
-
-    private fun boxOrNull(box: DeskBox?): Any =
-        if (box == null) JSONObject.NULL
-        else JSONObject()
-            .put("x", box.x.toDouble())
-            .put("y", box.y.toDouble())
-            .put("width", box.width.toDouble())
-            .put("height", box.height.toDouble())
 
     private fun pointOrNull(point: Pair<Float, Float>?): Any =
         if (point == null) JSONObject.NULL
@@ -259,11 +251,5 @@ data class PcDisplay(
     val centerX: Float get() = x + width / 2f
     val centerY: Float get() = y + height / 2f
 }
-
-/**
- * A box on the PC's desk, in desktop pixels. Width and height may be
- * negative when it was drawn up or to the left; the PC sorts that out.
- */
-data class DeskBox(val x: Float, val y: Float, val width: Float, val height: Float)
 
 fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }

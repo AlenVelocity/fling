@@ -264,7 +264,6 @@ fun statusOf(standing: Standing?, landed: Boolean, going: Boolean = false): Stri
 fun grabWords(kind: String?, label: String?): String {
     val named = label?.trim()?.takeIf { it.isNotEmpty() }
     return when (kind) {
-        "region" -> "What is in the box"
         "link" -> named ?: "A link"
         "file" -> named ?: "A file"
         "image" -> named ?: "A picture"

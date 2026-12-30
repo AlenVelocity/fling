@@ -87,103 +87,48 @@ object FlingConfig {
     // ---- Aiming --------------------------------------------------------------
 
     /**
-     * The phone counts as held still when it turns slower than this and is
-     * pushed less than STEADY_ACCEL. A throw lands where the phone pointed
-     * the last time it was still, because the flick itself swings it away.
-     */
-    const val STEADY_TURN_RATE = 0.8f
-    const val STEADY_ACCEL = 1.5f
-
-    /**
-     * If the phone has not been still for this long, the throw uses where it
-     * points right now instead.
-     */
-    const val STEADY_AIM_MAX_AGE_MS = 2500L
-
-    /**
      * How quickly the aim follows the sensor, as a time constant in seconds.
      * Longer is steadier but lags behind your hand.
      */
     const val AIM_SMOOTHING_SECONDS = 0.045f
 
-    /** How often the aim is sent to the PC while you hold something. */
+    /** How often the PC is told where a throw would land. */
     const val AIM_UPDATES_PER_SECOND = 30
 
-    /**
-     * false: aim with the game rotation vector (gyroscope and
-     *        accelerometer), which is smooth, and let COMPASS_ANCHOR below
-     *        take care of its drift. This is the setting to use.
-     * true:  aim with Android's own rotation vector, which mixes the compass
-     *        in directly. No drift, but it can jump around near a desk full
-     *        of electronics.
-     */
-    const val USE_MAGNETOMETER = false
+    /** After aiming at your computers, the last one shows its marker for this long. */
+    const val SHOW_AIM_AFTER_AIMING_MS = 6000L
 
     /**
-     * Keeps the aim from going stale. The gyroscope's sense of direction
-     * creeps, and starts somewhere new each time the app comes to the
-     * front. With this on, the compass is used to measure that and take it
-     * out, slowly enough that its own twitching never shows. A calibration
-     * then lasts across app restarts, and is remembered per monitor layout.
-     *
-     * Turn it off if the marker wanders by itself: that means something
-     * magnetic near the desk is bending the compass.
+     * How much of your view a computer's main screen fills, in degrees.
+     * Nobody measures it. It only decides where one computer ends and the
+     * next begins.
      */
-    const val COMPASS_ANCHOR = true
+    const val SCREEN_SPAN_DEGREES = 40f
 
     /**
-     * How slowly the aim follows the compass once it has settled, as a
-     * time constant in seconds. Longer hides more of the compass's wobble
-     * but takes longer to cancel drift. Gyroscope drift is about a degree a
-     * minute, so this leaves well under a degree of it. Right after the app
-     * opens it follows faster and slows down to this.
+     * The marker for a throw shows while the phone points between these, in
+     * degrees above the horizon, and not while it is being read.
      */
-    const val COMPASS_FOLLOW_SECONDS = 30f
-
-    /** How long the compass is averaged for when the app comes to the front. */
-    const val COMPASS_SEED_MS = 300L
-
-    /**
-     * The compass is only believed while the magnetic field it measures is
-     * this strong, in microtesla. The earth's is 25 to 65; a speaker magnet
-     * nearby pushes it far outside.
-     */
-    const val COMPASS_FIELD_MIN = 18f
-    const val COMPASS_FIELD_MAX = 80f
-
-    /**
-     * After calibrating, the PC shows the aim marker for this long even
-     * with nothing in hand, so you can see at once whether it is right.
-     */
-    const val SHOW_AIM_AFTER_CALIBRATION_MS = 6000L
-
-    /**
-     * With a single monitor there is nothing to measure the angle between,
-     * so the monitor is assumed to fill this many degrees of your view.
-     */
-    const val SINGLE_SCREEN_SPAN_DEGREES = 40f
-
-    /**
-     * The aim marker is hidden once you point this far outside the desk,
-     * as a fraction of the desk's width (0.25 means a quarter of it).
-     */
-    const val AIM_OFF_DESK_MARGIN = 0.25f
+    val SHOW_AIM_PITCH = -38f..28f
 
     // ---- Several computers: which one is being pointed at ---------------------
 
     /**
-     * With two or more calibrated computers, the one you point at is the
-     * one things go to. It changes over only when another computer is this
-     * many degrees closer to where the phone points. Raise it if the choice
-     * flips while you aim near the edge between two screens.
+     * With two or more computers, the one you point at is the one things go
+     * to. It changes over only when another one is this many degrees closer to
+     * where the phone points. Raise it if the choice flips while you aim near
+     * the line between two of them.
      */
     const val TARGET_SWITCH_DEGREES = 3f
 
     /**
-     * Pointing further than this from every computer's screens (at the
-     * ceiling, at your lap) changes nothing: the last choice stands.
+     * Turned further than this from every computer's screens, the phone
+     * changes nothing: the last choice stands.
      */
     const val TARGET_REACH_DEGREES = 25f
+
+    /** The phone has to point at another computer for this long. A flick does not have to wait for it. */
+    const val TARGET_DWELL_MS = 90L
 
     /**
      * When pointing moves the choice to another computer, that computer
@@ -203,17 +148,24 @@ object FlingConfig {
     const val GRAB_STEADY_HERTZ = 1.8f
 
     /**
-     * How far the marker moves for a slow, careful turn, as a part of how
-     * far it moves for a quick one. Lower makes small things easier to hit
-     * and takes more turning.
+     * Turning the phone by this many degrees takes the marker across the whole
+     * width of the main screen. Higher makes small things easier to hit and
+     * takes more turning.
      */
-    const val GRAB_SLOW_GAIN = 0.4f
+    const val GRAB_SPAN_DEGREES = 40f
 
     /**
      * Swinging the phone this many degrees past the edge of the screens
      * calls the grab off. Pushing slowly against an edge does not.
      */
-    const val GRAB_AWAY_DEGREES = 11f
+    const val GRAB_AWAY_DEGREES = 18f
+
+    /**
+     * Turned past the edge and at another computer for this long, the marker
+     * goes on over there. When it only stands at the edge, the second one.
+     */
+    const val GRAB_OVER_MS = 150L
+    const val GRAB_EDGE_MS = 600L
 
     /** How often the marker's place is sent to the PC during a grab. */
     const val GRAB_UPDATES_PER_SECOND = 60
@@ -225,17 +177,9 @@ object FlingConfig {
     const val GRAB_RELEASE_LOOKBACK_MS = 70L
 
     /**
-     * Sliding the thumb this far (in dp, about 1/160 inch each) in one go
-     * starts drawing a box. A thumb that creeps along while the wrist turns
-     * does not.
-     */
-    const val GRAB_BOX_START_DP = 22f
-
-    /**
-     * How many PC pixels the box grows for each dp the thumb slides. Higher
-     * reaches further but is harder to place. With motion off the marker
-     * itself moves about this far, less when the thumb is slow and more when
-     * it is quick.
+     * With motion off: how many PC pixels the marker moves for each dp the
+     * thumb slides (about 1/160 inch), less when it is slow and more when it
+     * is quick.
      */
     const val GRAB_PIXELS_PER_DP = 6f
 
@@ -250,12 +194,10 @@ object FlingConfig {
     const val SHOW_TUNING_READOUT = false
 
     /**
-     * Keep a small diary of the aim: once a second which way the gyroscope
-     * and the compass think the phone points, and at every calibration tap
-     * how far off the previous calibration had become. It is what tells
-     * drift from a bent compass from a jolted tap when the aim misbehaves.
+     * Keep a small diary of the aim: once a second where the phone points, and
+     * which computer every flick and grab was for and why (motion/AimLog.kt).
      * About 3 kB a minute while the app is open, capped at 1.5 MB, and it
-     * never leaves the phone unless you copy it out:
+     * never leaves the phone unless you copy it out of a debug build:
      *
      *     adb exec-out run-as dev.fling.app cat files/aim-log.csv
      */

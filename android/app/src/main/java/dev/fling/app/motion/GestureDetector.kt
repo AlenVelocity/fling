@@ -63,6 +63,11 @@ class GestureDetector(
     /** Called with the flick strength, 0 to 1, and when the flick began. */
     private val onFlick: (strength: Float, startedAtMs: Long) -> Unit,
     private val onPull: () -> Unit,
+    /**
+     * Called as a movement first looks like a flick or a pull, which is known a
+     * moment later. By then the phone may be on its way somewhere else.
+     */
+    private val onBegin: () -> Unit = {},
 ) {
     private enum class State { IDLE, FLICKING, MAYBE_PULL }
 
@@ -202,6 +207,7 @@ class GestureDetector(
         state = next
         stateSinceMs = timeMs
         extreme = speed
+        onBegin()
     }
 
     /** A gesture fired: back to idle, and deaf for the cooldown. */

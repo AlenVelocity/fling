@@ -284,11 +284,12 @@ Rules for all of them:
 Pointing at something small from an arm's length away is the hardest thing Fling
 asks of anybody. The hand does the rough part and both devices do the fine one.
 
-- **It never needs a calibration.** Without one the marker waits in the middle
-  of the main screen while the phone is lowered to it.
-- **Quick turns are true, slow ones are fine.** A slow turn moves the marker less
-  than half as far as a quick one. Trembling is taken out at rest and not on the
-  way, where it would be felt as lag.
+- **It is a pointer and nothing else.** It begins in the middle of the main
+  screen and goes as far as the phone turns, always at the same rate, so turning
+  back brings it back. The thumb only holds and lets go.
+- **It waits for the hand.** While the phone is still being lowered or turned the
+  marker stays in the middle. Trembling is taken out at rest and not on the way,
+  where it would be felt as lag.
 - **Near is enough.** A link or a file within 22 points is taken for meant, and is
   held on to until the marker is clearly somewhere else.
 - **Marker.** A yellow dot in a black ring, so it reads on a white page and in
@@ -348,7 +349,7 @@ and keeps that name: what "Fling" throws has been flung, not sent or uploaded.
 | Nothing there | "Nothing here yet", and the button is "Library" |
 | Pairing, phone | "Enter the six digits on your computer." |
 | Pairing, computer | "Type this on your phone" |
-| Aiming | "Point the top of your phone at the ring. Tap when you're lined up." |
+| Aiming, once at each of several computers | "Aim at Desk PC", "Point the top of your phone at the ring. Tap when you're lined up." |
 | No access yet | "Allow photos", "Only selected photos" |
 | An old Fling on the computer | "Get the new Fling on Desk PC to choose" |
 | Window, nothing yet | "Nothing has landed yet", "Flick something up" |

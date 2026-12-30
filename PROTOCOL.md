@@ -80,7 +80,7 @@ if Fling has seen none since it started. A `throw`, a `calibrate`, the first
 `grab_aim` and a `set_landing` that asks to see it wake the display. The PC
 looks at its monitors again at every `calibrate`, `throw`, `pull` and `grab`,
 and sends `displays` if they have changed.
-The phone uses the rectangles for calibration and sends every aim as a desktop
+The phone knows the monitors by these rectangles and sends every aim as a desktop
 pixel position. The PC clamps an aim that falls outside every monitor to the
 nearest monitor.
 
@@ -189,8 +189,8 @@ the first, whose phone gets `pair_failed` with `cancelled`.
 
 ### `aim`
 
-Sent about 30 times a second while an item is held and the phone is
-calibrated. The PC draws a small marker at that position.
+Sent about 30 times a second while an item is held and the phone points at this
+PC. The PC draws a small marker at that position.
 
 ```json
 { "type": "aim", "x": 3410.5, "y": 688.0 }
@@ -218,7 +218,7 @@ point. `display` is a display `id`, or `null` to remove the target.
 | Field | Meaning |
 | --- | --- |
 | `id` | Chosen by the phone, unique within the connection |
-| `aim` | Where it should land, in desktop pixels. `null` means the phone is not calibrated; the PC uses the centre of the primary display |
+| `aim` | Where it should land, in desktop pixels. `null` leaves it to the PC, which uses the centre of the primary display |
 | `speed` | How hard the flick was, `0.0` (just over the threshold) to `1.0`. The PC only uses it to pace the animation |
 | `item` | One of the five shapes below |
 
@@ -363,6 +363,7 @@ rectangle and nothing else:
   "box": { "x": 700.0, "y": 300.0, "width": 640.0, "height": 360.0 } }
 ```
 
+The Android app drew boxes up to 0.2.1 and always sends `null` since.
 `width` and `height` may be negative (a box drawn up or to the left). A box
 under 12 pixels on either side is treated as no box.
 
@@ -507,7 +508,7 @@ A `clip` with only `text` or `url` items is still followed by `clip_end`.
 ### `displays`
 
 Sent when the monitor layout changes while a phone is connected. Same array
-as in `auth_ok`. The phone should ask for a new calibration.
+as in `auth_ok`.
 
 ```json
 { "type": "displays", "displays": [ ... ] }
@@ -553,8 +554,7 @@ phone                                   PC
   |  <--- pair_pending ----------------  |
   |  ---- pair_confirm {483920} ------>  |
   |  <--- pair_ok {token, displays} ---  |
-  |  ---- calibrate {display:0} ------>  |   target on the left monitor
-  |  ---- calibrate {display:1} ------>  |   target on the right monitor
+  |  ---- calibrate {display:0} ------>  |   target on that monitor
   |  ---- calibrate {display:null} --->  |
   |  ---- aim {x,y} (30 per second) -->  |   marker follows
   |  ---- throw {id:t1, file, 3 MB} -->  |   card flies in

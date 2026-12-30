@@ -1,4 +1,4 @@
-export const VERSION = "0.2.1";
+export const VERSION = "0.2.2";
 export const REPO = "https://github.com/AlenVelocity/fling";
 export const RELEASE = `${REPO}/releases/tag/v${VERSION}`;
 export const MAC_INSTALL = `curl -fsSL https://fling.alen.is/install.sh | sh -s -- ${VERSION}`;

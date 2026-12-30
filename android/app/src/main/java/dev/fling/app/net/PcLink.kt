@@ -335,20 +335,20 @@ class PcLink(
 
     // ---- grabbing ------------------------------------------------------------------------
 
-    fun sendGrabAim(x: Float, y: Float, box: DeskBox?) {
-        if (isLinked) socket?.send(Protocol.grabAim(x, y, box))
+    fun sendGrabAim(x: Float, y: Float) {
+        if (isLinked) socket?.send(Protocol.grabAim(x, y))
     }
 
     fun grabOff() {
         if (isLinked) socket?.send(Protocol.grabOff())
     }
 
-    /** Takes what is under the marker, or [box]. Returns false when not linked. */
-    fun grab(aim: Pair<Float, Float>?, box: DeskBox?): Boolean {
+    /** Takes what is under the marker. Returns false when not linked. */
+    fun grab(aim: Pair<Float, Float>?): Boolean {
         val ws = socket ?: return false
         if (!isLinked) return false
         // Ids that start with "g" are how the answer is told from a pull's.
-        return ask("g${nextId++}") { ws.send(Protocol.grab(it, aim, box)) }
+        return ask("g${nextId++}") { ws.send(Protocol.grab(it, aim)) }
     }
 
     // ---- messages from the PC ----------------------------------------------------------

@@ -29,7 +29,6 @@ import dev.fling.app.library.albumKey
 import dev.fling.app.library.asItem
 import dev.fling.app.library.folderKey
 import dev.fling.app.library.recent
-import dev.fling.app.motion.Angles
 import dev.fling.app.Sending
 import dev.fling.app.sending
 import dev.fling.app.stopSending
@@ -264,7 +263,8 @@ class Home(
                     }
                 }
                 launch { snapshotFlow { vm.target?.let { on -> whyNot(mine(), on) == null } ?: false }.collect { line.run { _ -> pocket.reach = it } } }
-                launch { snapshotFlow { armed && atHome && stock.why != Why.Sending && lot().isNotEmpty() }.collect { vm.ready = it } }
+                // Nothing leaves while something is on its way here: it would be the thing from before.
+                launch { snapshotFlow { armed && atHome && !vm.reaching && stock.why != Why.Sending && lot().isNotEmpty() }.collect { vm.ready = it } }
                 launch { snapshotFlow { libraryOpen }.collect { vm.browsing = it } }
                 launch { snapshotFlow { if (vm.target != null) false else if (vm.facing?.let(vm::standing) == Standing.Asleep) true else null }.collect { if (it != null) asleep = it } }
                 launch {
@@ -667,8 +667,6 @@ class Home(
         }
     }
 
-    private var aim: Pair<Angles?, Long>? = null
-
     /** Trying again is for the computer that was there when it was tapped, and for no other. */
     private var meant: Pair<Computer, Long>? = null
 
@@ -678,14 +676,11 @@ class Home(
         val all = keys.mapNotNull { key -> from.things.firstOrNull { it.key == key } }.map(::heldOf)
         // All of it or nothing.
         if (all.size < keys.size) return
-        // Where the phone pointed, if it was a movement of the phone that threw them.
-        val aimed = aim?.takeIf { SystemClock.uptimeMillis() - it.second < 600 }
-        aim = null
         val to = meant?.takeIf { SystemClock.uptimeMillis() - it.second < 600 }?.first
         meant = null
         val other = to != null && vm.target !== to
         leaving = true
-        val why = if (other) FlingViewModel.NOBODY else if (aimed != null) vm.throwThese(all, strength, aimed.first) else vm.throwThese(all, strength)
+        val why = if (other) FlingViewModel.NOBODY else vm.throwThese(all, strength)
         if (why == null) return
         leaving = false
         falling = keys.first()
@@ -747,10 +742,7 @@ class Home(
 
     // ---- Screen: what the view model has to say ----
 
-    override fun flicked(strength: Float, aimedAt: Angles?) {
-        aim = aimedAt to SystemClock.uptimeMillis()
-        line.run { pocket.throwUp(strength) }
-    }
+    override fun flicked(strength: Float) = line.run { pocket.throwUp(strength) }
 
     override fun cameBack(item: Held) {
         val key = keyOf(item)

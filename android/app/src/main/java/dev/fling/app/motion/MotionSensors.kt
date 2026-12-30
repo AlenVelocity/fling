@@ -18,8 +18,9 @@ import dev.fling.app.FlingConfig
  *  - linear acceleration, which is acceleration with gravity taken out, and
  *  - the gyroscope, which gives how fast the phone is turning.
  *
- * A fourth, the magnetometer, only keeps the aim from going stale (see
- * "the compass anchor" in MotionModel).
+ * The compass is left alone: see Room.kt for what it was good for, and what does
+ * that now. Only a phone that has no other rotation vector gets the one that
+ * Android mixes the compass into. That is better than no pointing at all.
  *
  * "Pointing" means along the screen's up direction, out through the top edge,
  * the way you would point a TV remote. That stays true on both screens of a
@@ -28,20 +29,15 @@ import dev.fling.app.FlingConfig
  */
 class MotionSensors(
     context: Context,
-    onFlick: (strength: Float, aimedAt: Angles?) -> Unit,
+    onFlick: (strength: Float) -> Unit,
     onPull: () -> Unit,
+    onBegin: () -> Unit,
 ) : SensorEventListener {
 
     private val manager = context.getSystemService(SensorManager::class.java)
 
     private val rotationSensor: Sensor? =
-        if (FlingConfig.USE_MAGNETOMETER) manager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
-        else manager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR) ?: manager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
-
-    /** The compass, when the main rotation sensor does not already include it. */
-    private val fieldSensor: Sensor? =
-        manager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
-            ?.takeIf { FlingConfig.COMPASS_ANCHOR && rotationSensor?.type == Sensor.TYPE_GAME_ROTATION_VECTOR }
+        manager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR) ?: manager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
 
     private val accelSensor: Sensor? = manager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
     private val gyroSensor: Sensor? = manager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
@@ -49,58 +45,26 @@ class MotionSensors(
     /** False on a device without the sensors Fling needs. */
     val available: Boolean get() = rotationSensor != null && accelSensor != null && gyroSensor != null
 
-    private val model = MotionModel(onFlick, onPull).also {
-        it.compassBuiltIn = rotationSensor?.type == Sensor.TYPE_ROTATION_VECTOR
-    }
+    private val model = MotionModel(onFlick, onPull, onBegin)
 
-    /** Called when the compass anchor is first measured, with how far yaw jumped. */
-    var onAnchored: ((shift: Float) -> Unit)?
-        get() = model.onAnchored
+    /** Called when the sensors were off, so that every yaw may mean something else now. */
+    var onLost: (() -> Unit)?
+        get() = model.onLost
         set(value) {
-            model.onAnchored = value
+            model.onLost = value
         }
 
-    /** True once yaw means the same thing it meant the last time the app ran. */
-    val anchored: Boolean get() = model.anchored
+    /** The phone hardly turns. */
+    val still: Boolean get() = model.still
 
-    /** False on a phone with no compass to anchor to: calibrations then last one session. */
-    val canAnchor: Boolean get() = model.compassBuiltIn || fieldSensor != null
+    /** How fast the phone turns, in degrees a second. */
+    val turning: Float get() = model.turning
 
-    /** Holds the anchor still, for while a marker is being placed with care. */
-    var anchorFrozen: Boolean
-        get() = model.anchorFrozen
-        set(value) {
-            model.anchorFrozen = value
-        }
-
-    /**
-     * Where the phone pointed the last time it was held still. A flick or a
-     * yank swings it about, and this does not follow.
-     */
-    val steadyAim: Angles? get() = model.steadyAim
+    /** Where the phone was last held out to. A flick or a yank swings it about, and this does not follow. */
+    val heldAim: Angles? get() = model.heldAim
 
     /** Where the phone pointed just before a tap on its screen jolted it. */
     fun aimBeforeTap(): Angles? = model.aimBeforeTap()
-
-    // The compass's state, for the aim diary.
-    private var fieldAccuracy = -1
-    private var fieldStrength = 0f
-
-    /** One line of numbers describing the aim right now. See AimLog. */
-    fun describeAim(): String {
-        val aim = model.aim
-        fun deg(radians: Float) = if (radians.isNaN()) "" else "%.1f".format(Math.toDegrees(radians.toDouble()))
-        return listOf(
-            deg(aim?.yaw ?: Float.NaN),
-            deg(aim?.pitch ?: Float.NaN),
-            deg(model.compassYaw),
-            deg(model.yawOffset),
-            if (model.anchored) "1" else "0",
-            if (model.compassTrusted) "1" else "0",
-            fieldAccuracy.toString(),
-            "%.0f".format(fieldStrength),
-        ).joinToString(",")
-    }
 
     /** One of Surface.ROTATION_0, _90, _180, _270. */
     var screenRotation: Int = Surface.ROTATION_0
@@ -128,7 +92,12 @@ class MotionSensors(
     /** Writes raw readings to a file while FlingConfig.RECORD_TRACE is on. */
     private val recorder: TraceRecorder? = if (FlingConfig.RECORD_TRACE) TraceRecorder(context) else null
 
+    private var running = false
+
+    /** Switches them on. Those that are on already go on as they were, and with them what is known of the room. */
     fun start() {
+        if (running) return
+        running = true
         // All three run at 200 readings a second. A flick is over in a tenth
         // of a second, and to follow it the orientation has to be as fresh
         // as the acceleration. 200 is the most an app may ask for:
@@ -138,20 +107,18 @@ class MotionSensors(
         rotationSensor?.let { manager.registerListener(this, it, FAST_SAMPLING_MICROSECONDS) }
         accelSensor?.let { manager.registerListener(this, it, FAST_SAMPLING_MICROSECONDS) }
         gyroSensor?.let { manager.registerListener(this, it, FAST_SAMPLING_MICROSECONDS) }
-        // The anchor moves over seconds, so 50 readings a second is plenty.
-        fieldSensor?.let { manager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
         recorder?.start(screenRotation, SystemClock.elapsedRealtimeNanos())
     }
 
     fun stop() {
+        if (!running) return
+        running = false
         manager.unregisterListener(this)
         recorder?.stop()
         model.reset()
     }
 
-    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
-        if (sensor?.type == Sensor.TYPE_MAGNETIC_FIELD) fieldAccuracy = accuracy
-    }
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     override fun onSensorChanged(event: SensorEvent) {
         val timeMs = event.timestamp / 1_000_000 // the sensor reports nanoseconds
@@ -163,12 +130,6 @@ class MotionSensors(
             Sensor.TYPE_GYROSCOPE -> {
                 recorder?.record('G', event.timestamp, event.values, 3)
                 model.onGyro(event.values)
-            }
-            Sensor.TYPE_MAGNETIC_FIELD -> {
-                val v = event.values
-                fieldStrength = kotlin.math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
-                fieldAccuracy = event.accuracy
-                model.onMagneticField(v, event.accuracy, timeMs)
             }
             else -> {
                 recorder?.record('R', event.timestamp, event.values, minOf(4, event.values.size))
